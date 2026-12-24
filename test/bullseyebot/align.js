@@ -1,0 +1,5 @@
+const fs=require('fs');require(__dirname+'/../../vision.js');const V=Vision,part=+process.argv[2];const Hs={};fs.readFileSync('cal.txt','utf8').trim().split('\n').forEach(l=>{const r=JSON.parse(l);Hs[r.n]=r.H});
+const H0=Hs['0001'],D='/tmp/hf/raw/',O='/tmp/hf/al/';fs.mkdirSync(O,{recursive:true});const p=[0,0,0];
+fs.readdirSync(D).sort().forEach((f,i)=>{if(i%4!==part)return;const [,n,w,h]=f.match(/^(\d+)_(\d+)x(\d+)/).map((v,i)=>i>1?+v:v);const S=V.sampler({data:new Uint8ClampedArray(fs.readFileSync(D+f)),width:w,height:h}),M=V.mul(Hs[n],V.inv(H0)),o=new Uint8ClampedArray(w*h*4);
+for(let y=0;y<h;y++)for(let x=0;x<w;x++){const j=(y*w+x)*4,q=V.ap(M,x+.5,y+.5);if(S(...q,p)){o[j]=p[0];o[j+1]=p[1];o[j+2]=p[2]}o[j+3]=255}
+fs.writeFileSync(O+f,o);const Mi=V.inv(M);fs.writeFileSync(O+n+'.json',JSON.stringify(fs.readFileSync(`/tmp/hf/x/data/labels/${n}.txt`,'utf8').trim().split('\n').map(l=>l.trim().split(/\s+/).map(Number)).filter(l=>l[0]===5).map(l=>{const a=V.ap(Mi,(l[1]-l[3]/2)*w,(l[2]-l[4]/2)*h),b=V.ap(Mi,(l[1]+l[3]/2)*w,(l[2]+l[4]/2)*h);return[...a,...b]})))});

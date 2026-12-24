@@ -1,0 +1,3 @@
+const fs=require('fs');require(__dirname+'/../../vision.js');const V=Vision,part=+process.argv[2];
+const D='/tmp/hf/raw/';fs.readdirSync(D).sort().forEach((f,i)=>{if(i%4!==part)return;const [,n,w,h]=f.match(/^(\d+)_(\d+)x(\d+)/);const I={data:new Uint8ClampedArray(fs.readFileSync(D+f)),width:+w,height:+h};const L=fs.readFileSync(`/tmp/hf/x/data/labels/${n}.txt`,'utf8').trim().split('\n').map(l=>l.trim().split(/\s+/).map(Number));
+const c=V.calibrate(I);if(!c)return console.log(JSON.stringify({n,q:0}));const Hi=V.inv(c.H),pt={};for(const l of L)if(l[0]<4)pt['TBRL'[l[0]]]=V.ap(Hi,l[1]*w,l[2]*h).map(v=>+v.toFixed(1));const p=V.pose(c.H,+w,+h);console.log(JSON.stringify({n,q:+c.q.toFixed(2),hoek:Math.round(p.angle),...pt,H:c.H,darts:L.filter(l=>l[0]===5).length}))});

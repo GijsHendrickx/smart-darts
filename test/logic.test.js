@@ -1,0 +1,30 @@
+const assert = require('assert'); require('../game.js'); require('../voice.js');
+const { Game, dart, checkout, val } = Darts, P = ['Gijs', 'Sanne'];
+let n = 0; const eq = (a, b, m) => { n++; assert.deepStrictEqual(a, b, m); };
+const fix = (n, m, i = 'last', p = null) => ({ type: 'fix', p, i, d: { n, m } });
+for (const [t, want, doubt] of [
+  ['nee, Gijs gooide dit, want de laatste pijl was dubbel 16', fix(16, 2, 'last', 0)],
+  ['Nee de laatste pijl was dubbel zestien', fix(16, 2)], ['laatste pijl was 20', fix(20, 1)], ['de eerste was tripel 19', fix(19, 3, 0)],
+  ['tweede pijl was een enkele 5', fix(5, 1, 1)], ['derde pijl was mis', fix(0, 0, 2)], ['nee bull', fix(25, 2)], ['de laatste was een halve bull', fix(25, 1)],
+  ['nee geen triple 20 maar enkel 20', fix(20, 1)], ['dat was geen 5 maar driedubbel 20', fix(20, 3)], ['dubbel 16', fix(16, 2)], ['drie dubbel twintig', fix(20, 3)],
+  ['Gijs gooide 60', { type: 'total', p: 0, total: 60 }], ['Sanne gooide honderdveertig', { type: 'total', p: 1, total: 140 }], ['nee, honderdtachtig', { type: 'total', p: null, total: 180 }], ['Sanne gooide vijfenveertig', { type: 'total', p: 1, total: 45 }],
+  ['Sanne de laatste pijl was dubbel 4', fix(4, 2, 'last', 1)], ['Nee, Gijs gooide triple 20, triple 20, 5', { type: 'turn', p: 0, list: [{ n: 20, m: 3 }, { n: 20, m: 3 }, { n: 5, m: 1 }] }],
+  ['volgende', { type: 'next' }], ['herstel', { type: 'undo' }], ['stand', { type: 'status', p: null }], ['ja klopt', { type: 'yes' }], ['laatste pijl was dubbel 1', fix(1, 2)], ['nee dubbel een', fix(1, 2)],
+  ['20', fix(20, 1), true], ['zestien', fix(16, 1), true], ['de laatste pijl was D16', fix(16, 2)], ['de laatste pijl was dubbel 16 en niet triple 8', fix(16, 2)],
+  ['bouncer', { type: 'add', d: { n: 0, m: 0 } }], ['mis', { type: 'add', d: { n: 0, m: 0 } }], ['nee mis', fix(0, 0)], ['de laatste viel eruit', fix(0, 0)], ['die telt niet', fix(0, 0)], ['de eerste pijl is eruit gevallen', fix(0, 0, 0)],
+  ['Sanne is aan de beurt', { type: 'who', p: 1 }], ['nee dat was van Sanne', { type: 'move', p: 1 }], ['overgooien', { type: 'drop' }], ['nee', { type: 'no' }],
+  // gewoon geklets mag niets doen
+  ['ik moet straks nog twee biertjes halen', null], ['ik heb nog dubbel 16 nodig om uit te gaan', null], ['mooie worp zeg', null], ['hoe laat is het', null], ['20', null], ['we zijn met vier man', null]
+]) eq(Voice.parse(t, P, !!doubt), want, t);
+
+let g = new Game({ players: P, start: 501 }); g.add(dart(20, 3)); g.add(dart(20, 3)); g.add(dart(20, 3)); eq(g.left[0], 321); eq(g.turnOf, 0); g.next(); eq(g.turnOf, 1);
+g.add(dart(5, 1)); eq(g.left, [321, 496]); g.fix({ p: 0, d: dart(16, 2) }); eq(g.left, [349, 496], 'correctie op vorige beurt'); eq(g.turnOf, 1);
+g.fix({ d: dart(5, 2) }); eq(g.left[1], 491); g.undo(); eq(g.left[1], 496); g.fix({ i: 2, d: dart(1, 1) }); eq(g.open.darts.length, 3); eq(g.left[1], 495);
+g.fix({ total: 100 }); eq(g.left[1], 401); g.add(dart(20, 1)); eq(g.turnOf, 0, 'na een volle beurt begint de volgende vanzelf');
+g = new Game({ players: P, start: 40 }); g.add(dart(20, 1)); g.add(dart(20, 1)); eq(g.open.bust, true, 'uit zonder dubbel = bust'); eq(g.left[0], 40); g.fix({ d: dart(10, 2) }); eq(g.open.win, true); eq(g.legs, [1, 0]); g.next(); eq(g.left, [40, 40]); eq(g.turnOf, 1, 'andere speler begint leg 2');
+g = new Game({ players: P, start: 40 }); g.add(dart(19, 1)); g.add(dart(20, 1)); eq(g.open.bust, true, '1 over = bust'); g.next(); eq(g.turnOf, 1);
+g = new Game({ players: ['A'], start: 40, doubleOut: false }); g.add(dart(20, 1)); g.add(dart(20, 1)); eq(g.open.win, true); g.next(); eq(g.turnOf, 0);
+g = new Game({ players: P }); g.add(dart(20, 1)); g.move(1); eq(g.left, [501, 481], 'beurt naar andere speler'); g.next(); eq(g.turnOf, 0); g.setTurn(1); eq(g.turnOf, 1); g.add(dart(1, 1)); eq(g.left[1], 480); g.drop(); eq(g.left[1], 481);
+g = new Game({ players: P }); for (let i = 0; i < 3; i++) g.add(dart(0, 0)); eq(g.open.score, 0, 'drie keer mis'); g.next(); eq(g.turnOf, 1);
+for (let r = 2; r <= 170; r++) { const c = checkout(r); if ([169, 168, 166, 165, 163, 162, 159].includes(r)) eq(c, null); else { eq(c.reduce((s, d) => s + val(d), 0), r); eq(c[c.length - 1].m, 2); } }
+console.log(n + ' controles geslaagd', [170, 121, 100, 81, 61, 40].map(r => r + ': ' + checkout(r).map(Darts.short).join(' ')).join(' | '));

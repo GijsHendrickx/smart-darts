@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="nl"><head><meta charset="utf-8"><title>Smart Darts</title>
+<meta name="description" content="Zet je telefoon op een statief naast het dartbord: Smart Darts ziet je pijlen en houdt de score bij.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Barlow:wght@400;600&display=swap">
+<link rel="stylesheet" href="style.css"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon.png"><link rel="icon" href="icon.png"><meta name="theme-color" content="#141312"><meta name="apple-mobile-web-app-title" content="Smart Darts"></head><body>
+<main id="setup">
+  <h1>Smart Darts</h1>
+  <p>Zet je telefoon schuin naast het bord op een statief. De camera telt, jij gooit.</p>
+  <form id="form">
+    <fieldset><legend>Wie gooien er?</legend><div id="names"></div><button type="button" id="addName" class="line">Speler erbij</button></fieldset>
+    <fieldset><legend>Spel</legend><div class="pick" id="start"><button type="button" data-v="301">301</button><button type="button" data-v="501">501</button><button type="button" data-v="701">701</button></div>
+      <label class="check"><input type="checkbox" id="dbl" checked> Uitgooien op een dubbel</label></fieldset>
+    <button class="go" id="goCam">Start met camera</button>
+    <button type="button" class="line" id="goDemo">Probeer zonder dartbord</button>
+    <button type="button" class="line" id="resume" hidden>Verder met het vorige spel</button>
+  </form>
+</main>
+<main id="play" hidden>
+  <section id="view">
+    <canvas id="cam" width="640" height="480" aria-label="Camerabeeld van het dartbord"></canvas>
+    <div id="cover"><p id="coverText"></p><button id="coverBtn" class="go"></button><button id="coverAlt" class="line" hidden></button></div>
+    <p id="hint" role="status"></p>
+    <div id="demo" hidden><button id="dThrow">Gooi een pijl</button><button id="dClear">Haal pijlen eruit</button><button id="dBounce">Bouncer</button><button id="dFall">Laat pijl vallen</button></div>
+  </section>
+  <section id="score">
+    <div id="who"></div>
+    <div id="left" aria-live="polite"></div>
+    <div id="out"></div>
+    <div id="slots"></div>
+    <p id="msg" role="status"></p>
+    <div id="alts"></div>
+    <form id="say" hidden><input id="sayText" placeholder="Typ wat je zou zeggen" autocomplete="off" aria-label="Correctie typen"><button>Ok</button></form>
+    <nav><button id="mic">Stem aan</button><button id="undo">Herstel</button><button id="next">Volgende</button><button id="menu">Meer</button></nav>
+  </section>
+</main>
+<dialog id="pad"><h2 id="padTitle"></h2><div class="pick" id="mult"><button data-v="1">Enkel</button><button data-v="2">Dubbel</button><button data-v="3">Triple</button></div><div id="nums"></div><button class="line" id="padX">Sluiten</button></dialog>
+<dialog id="more"><h2>Meer</h2>
+  <button class="line" id="mAim">Bord opnieuw zoeken</button><button class="line" id="mTurn">Bord draaien (20 staat verkeerd)</button><button class="line" id="mSpeak"></button>
+  <button class="line" id="mSave" hidden>Bewaar testbeelden</button><button class="line" id="mNew">Nieuw spel</button>
+  <p>Zeg bijvoorbeeld: "nee, de laatste pijl was dubbel 16", "eerste was triple 19", "Gijs gooide 60", "bouncer", "Gijs is aan de beurt", "overgooien", "herstel", "volgende" of "stand".</p>
+  <p>Beelden blijven op je telefoon. De spraakherkenning is die van je browser en kan geluid naar Apple of Google sturen.</p><button class="line" id="moreX">Sluiten</button></dialog>
+<video id="vid" playsinline muted autoplay></video>
+<script src="vision.js"></script><script src="game.js"></script><script src="voice.js"></script><script src="watcher.js"></script><script src="proefbord.js"></script><script src="app.js"></script>
+</body></html>

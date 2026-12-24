@@ -1,0 +1,5 @@
+const L=require('./lib.js'),S=require('./sim.js'),V=Vision;Object.assign(V.OPT,JSON.parse(process.env.O||'{}'));
+function scale(I,k){if(k===1)return I;const w=Math.round(I.width*k),h=Math.round(I.height*k),o=new Uint8ClampedArray(w*h*4).fill(255),s=V.sampler(I),p=[0,0,0];if(k<1)return V.shrink(I,w).img;for(let y=0;y<h;y++)for(let x=0;x<w;x++){if(s((x+.5)/k,(y+.5)/k,p)){const i=(y*w+x)*4;o[i]=p[0];o[i+1]=p[1];o[i+2]=p[2]}}return{data:o,width:w,height:h}}
+const TR={1:['3x20','1x16','2x25'],2:['1x20','3x19','2x25'],3:['3x20','1x16','2x25']};let ok=0,fl=0,n=0,out=[];S.seed(3);
+for(const k of [.75,1,1.11])for(const c of [1,2,3]){const G=f=>S.sensor(scale(L.load(`cam${c}_${f}`),k),2,1);const E=G('0'),cal=V.calibrate(E);let A=E;['1_dart','2_darts','3_darts'].forEach((f,i)=>{const B=G(f),d=V.detect(A,B,cal,1).darts[0],g=d&&d.m+'x'+d.n;n++;if(g===TR[c][i])ok++;else{if(d&&d.conf<.5)fl++;out.push(`${k}/${c}/${i+1}:${g}(${d?.conf.toFixed(2)})`)}if(!process.env.Q)console.log(k,c,i+1,g,'x',d.x.toFixed(1),'y',d.y.toFixed(1),d.conf.toFixed(2),d.err.toFixed(1));A=B})}
+console.log(process.env.O||'','echt',ok+'/'+n,'gemarkeerd',fl,out.join(' '));
