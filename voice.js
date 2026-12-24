@@ -47,6 +47,7 @@
     if (/^(herstel|ongedaan|undo|terug|maak ongedaan)\b/.test(t)) return { type: 'undo' };
     if (/^(volgende|volgende speler|volgende beurt|beurt klaar|klaar)$/.test(t)) return { type: 'next' };
     if (/^(stand|wat is de stand|hoeveel (nog|moet|staat).*|wat (heb|moet) ik nog.*)$/.test(t)) return { type: 'status', p };
+    if (/^(finish|uitgooien|wat is (de|mijn) finish|wat moet ik gooien|waar moet ik op gooien|hoe (gooi|kom|kan) ik .*uit.*)$/.test(t)) return { type: 'finish', p };
     if (/^(ja|ja klopt|klopt|dat klopt|goed|correct|akkoord|oké|oke|ok)$/.test(t)) return { type: 'yes' };
     if (/^(nee|neen)$/.test(t)) return { type: 'no' };
     if (p != null && /\b(aan de beurt|aan zet|is aan|moet gooien|begint|mag beginnen)\b/.test(t)) return { type: 'who', p };

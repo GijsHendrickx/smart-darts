@@ -63,13 +63,24 @@
     }
   }
 
-  // Uitgooiadvies: korte, gebruikelijke route
+  /* Beste finish: altijd zo min mogelijk pijlen, en daarbinnen de gangbare route
+     (grote triples, eindigen op een dubbel die bij een misser nog doorloopt, zoals D20 en D16). */
+  const TWO = '100 T20 D20|98 T20 D19|97 T19 D20|96 T20 D18|95 T19 D19|94 T18 D20|93 T19 D18|92 T20 D16|91 T17 D20|90 T18 D18|89 T19 D16|88 T20 D14|87 T17 D18|86 T18 D16|85 T15 D20|84 T20 D12|83 T17 D16|82 T14 D20|81 T19 D12|80 T20 D10|79 T13 D20|78 T18 D12|77 T19 D10|76 T20 D8|75 T17 D12|74 T14 D16|73 T19 D8|72 T16 D12|71 T13 D16|70 T18 D8|69 T19 D6|68 T20 D4|67 T17 D8|66 T10 D18|65 T19 D4|64 T16 D8|63 T13 D12|62 T10 D16|61 T15 D8|110 T20 Bull|107 T19 Bull|104 T18 Bull|101 T17 Bull|60 20 D20|59 19 D20|58 18 D20|57 17 D20|56 16 D20|55 15 D20|54 14 D20|53 13 D20|52 20 D16|51 19 D16|50 18 D16|49 17 D16|48 16 D16|47 15 D16|46 14 D16|45 13 D16|44 12 D16|43 11 D16|42 10 D16|41 9 D16|39 7 D16|37 5 D16|35 3 D16|33 1 D16|31 15 D8|29 13 D8|27 11 D8|25 9 D8|23 7 D8|21 5 D8|19 3 D8|17 1 D8|15 7 D4|13 5 D4|11 3 D4|9 1 D4|7 3 D2|5 1 D2|3 1 D1';
+  const THREE = '170 T20 T20 Bull|167 T20 T19 Bull|164 T20 T18 Bull|161 T20 T17 Bull|160 T20 T20 D20|158 T20 T20 D19|157 T20 T19 D20|156 T20 T20 D18|155 T20 T19 D19|154 T20 T18 D20|153 T20 T19 D18|152 T20 T20 D16|151 T20 T17 D20|150 T20 T18 D18|149 T20 T19 D16|148 T20 T20 D14|147 T20 T17 D18|146 T20 T18 D16|145 T20 T15 D20|144 T20 T20 D12|143 T20 T17 D16|142 T20 T14 D20|141 T20 T19 D12|140 T20 T20 D10|139 T20 T13 D20|138 T20 T18 D12|137 T20 T19 D10|136 T20 T20 D8|135 T20 T17 D12|134 T20 T14 D16|133 T20 T19 D8|132 T20 T16 D12|131 T20 T13 D16|130 T20 T18 D8|129 T19 T16 D12|128 T18 T14 D16|127 T20 T17 D8|126 T19 T19 D6|125 T20 T19 D4|124 T20 T16 D8|123 T19 T16 D9|122 T18 T18 D7|121 T20 T11 D14|120 T20 20 D20|119 T19 T12 D13|118 T20 18 D20|117 T20 17 D20|116 T20 16 D20|115 T20 15 D20|114 T20 14 D20|113 T20 13 D20|112 T20 20 D16|111 T20 19 D16|109 T20 17 D16|108 T20 16 D16|106 T20 14 D16|105 T20 13 D16|103 T19 14 D16|102 T20 10 D16|99 T19 10 D16';
+  const read = x => x === 'Bull' ? dart(25, 2) : x[0] === 'T' ? dart(+x.slice(1), 3) : x[0] === 'D' ? dart(+x.slice(1), 2) : dart(+x, 1);
+  const table = t => Object.fromEntries(t.split('|').map(r => { const [n, ...d] = r.split(' '); return [n, d.map(read)]; }));
+  const T2 = table(TWO), T3 = table(THREE), ANY = [];
+  for (let n = 20; n; n--) ANY.push(dart(n, 1)); ANY.push(dart(25, 1)); for (let n = 20; n; n--) ANY.push(dart(n, 3)); for (let n = 20; n; n--) ANY.push(dart(n, 2)); ANY.push(dart(25, 2));
   function checkout(r, darts = 3, dbl = true) {
-    if (r > 170 || r < (dbl ? 2 : 1)) return null;
-    const S = []; for (let n = 20; n; n--) S.push(dart(n, 3)); S.push(dart(25, 2), dart(25, 1)); for (let n = 20; n; n--) S.push(dart(n, 1)); for (let n = 20; n; n--) S.push(dart(n, 2));
-    const F = dbl ? [20, 16, 18, 12, 8, 10, 14, 4, 6, 2, 19, 17, 15, 13, 11, 9, 7, 5, 3, 1].map(n => dart(n, 2)).concat(dart(25, 2)) : [...S].reverse();
-    const go = (r, k) => { if (k === 1) { const f = F.find(d => val(d) === r); return f ? [f] : null; } let best = null; for (const f of F) for (const s of S) { if (val(s) >= r) continue; if (k === 2 ? val(s) + val(f) === r : true) { if (k === 2) return [s, f]; const q = r - val(f) - val(s), m = S.find(d => val(d) === q); if (m) { const c = [s, m, f]; const w = c.slice(0, 2).filter(d => d.m === 3 && d.n < 15).length * 2 + c.slice(0, 2).filter(d => d.m === 2).length * 3; if (!best || w < best.w) { best = c; best.w = w; } if (!w) return c; } } } return best; };
-    for (let k = 1; k <= darts; k++) { const x = go(r, k); if (x) return [...x]; } return null;
+    if (darts < 1 || r < 1) return null;
+    if (dbl) {
+      if (r % 2 === 0 && r >= 2 && r <= 40) return [dart(r / 2, 2)];
+      if (r === 50 && darts === 1) return [dart(25, 2)];
+      return darts >= 2 && T2[r] || darts >= 3 && T3[r] || null;
+    }
+    const one = v => ANY.find(d => val(d) === v), two = v => { for (const a of [dart(20, 3), dart(19, 3), dart(18, 3), dart(17, 3), ...ANY]) { const f = val(a) < v && one(v - val(a)); if (f) return [a, f]; } return null; };
+    const d = one(r); if (d) return [d]; if (darts >= 2) { const x = two(r); if (x) return x; }
+    if (darts >= 3) for (const a of [dart(20, 3), dart(19, 3), dart(18, 3), dart(17, 3)]) { const x = val(a) < r && two(r - val(a)); if (x) return [a, ...x]; } return null;
   }
   G.Darts = { Game, val, name, short, dart, checkout };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

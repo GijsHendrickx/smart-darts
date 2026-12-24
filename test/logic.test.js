@@ -1,5 +1,5 @@
 const assert = require('assert'); require('../game.js'); require('../voice.js');
-const { Game, dart, checkout, val } = Darts, P = ['Gijs', 'Sanne'];
+const { Game, dart, checkout, val, short } = Darts, P = ['Gijs', 'Sanne'];
 let n = 0; const eq = (a, b, m) => { n++; assert.deepStrictEqual(a, b, m); };
 const fix = (n, m, i = 'last', p = null) => ({ type: 'fix', p, i, d: { n, m } });
 for (const [t, want, doubt] of [
@@ -26,5 +26,10 @@ g = new Game({ players: P, start: 40 }); g.add(dart(19, 1)); g.add(dart(20, 1));
 g = new Game({ players: ['A'], start: 40, doubleOut: false }); g.add(dart(20, 1)); g.add(dart(20, 1)); eq(g.open.win, true); g.next(); eq(g.turnOf, 0);
 g = new Game({ players: P }); g.add(dart(20, 1)); g.move(1); eq(g.left, [501, 481], 'beurt naar andere speler'); g.next(); eq(g.turnOf, 0); g.setTurn(1); eq(g.turnOf, 1); g.add(dart(1, 1)); eq(g.left[1], 480); g.drop(); eq(g.left[1], 481);
 g = new Game({ players: P }); for (let i = 0; i < 3; i++) g.add(dart(0, 0)); eq(g.open.score, 0, 'drie keer mis'); g.next(); eq(g.turnOf, 1);
-for (let r = 2; r <= 170; r++) { const c = checkout(r); if ([169, 168, 166, 165, 163, 162, 159].includes(r)) eq(c, null); else { eq(c.reduce((s, d) => s + val(d), 0), r); eq(c[c.length - 1].m, 2); } }
+// Uitgooien: vergelijk met een volledige zoektocht. Klopt de som, eindigt het op een dubbel, en is het echt het kleinste aantal pijlen?
+const ALL = []; for (let i = 1; i <= 20; i++) for (const m of [1, 2, 3]) ALL.push(dart(i, m)); ALL.push(dart(25, 1), dart(25, 2));
+for (const dbl of [true, false]) { const min = {}; for (const a of ALL) { if (!dbl || a.m === 2) min[val(a)] = 1; } for (const k of [2, 3]) { const prev = { ...min }; for (const v in prev) if (prev[v] === k - 1) for (const a of ALL) { const t = +v + val(a); if (!min[t]) min[t] = k; } }
+  for (let r = 1; r <= 185; r++) for (const k of [1, 2, 3]) { const c = checkout(r, k, dbl), can = min[r] && min[r] <= k; if (!can) { eq(c, null, `${r} met ${k}`); continue; } eq(!!c, true, `${r} met ${k} moet kunnen`); eq(c.reduce((s, d) => s + val(d), 0), r); if (dbl) eq(c[c.length - 1].m, 2); if (!(dbl && r === 50 && k > 1)) eq(c.length, min[r], `${r} met ${k}: minste pijlen`); } }
+eq(checkout(170).map(short), ['T20', 'T20', 'Bull']); eq(checkout(110, 2).map(short), ['T20', 'Bull']); eq(checkout(40).map(short), ['D20']); eq(checkout(20, 2).map(short), ['D10']); eq(checkout(99, 2), null);
+eq(Voice.parse('wat moet ik gooien', P), { type: 'finish', p: null });
 console.log(n + ' controles geslaagd', [170, 121, 100, 81, 61, 40].map(r => r + ': ' + checkout(r).map(Darts.short).join(' ')).join(' | '));

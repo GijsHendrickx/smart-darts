@@ -37,7 +37,7 @@
     const t = game.open || game.turns[game.turns.length - 1], cur = game.open, p = game.turnOf;
     $('who').replaceChildren(...game.players.map((n, i) => { const d = document.createElement('div'), b = document.createElement('b'); d.className = i === p ? 'on' : ''; b.textContent = n; d.append(b, Object.assign(document.createElement('span'), { textContent: `${game.left[i]} · legs ${game.legs[i]} · gem. ${game.avg[i].toFixed(0)}` })); return d; }));
     $('left').textContent = cur?.bust ? 'Bust' : cur?.win ? 'Uit!' : game.left[p]; $('left').className = cur?.bust ? 'bust' : cur?.win ? 'win' : '';
-    const n = 3 - (cur?.darts.length || 0), c = !cur || !game.full(cur) ? checkout(game.left[p], n, game.doubleOut) : null; $('out').textContent = c ? 'Uit met ' + c.map(short).join(', ') : '';
+    const n = 3 - (cur?.darts.length || 0), c = !cur || !game.full(cur) ? checkout(game.left[p], n, game.doubleOut) : null; $('out').replaceChildren(); if (c) { $('out').append('Uit met', ...c.map((d, i) => { const b = document.createElement('b'); b.textContent = short(d); if (!i) b.className = 'nu'; return b; })); $('out').setAttribute('aria-label', 'Uit met ' + c.map(name).join(', ')); } else $('out').removeAttribute('aria-label');
     const D = cur?.darts || [], S = [0, 1, 2].map(i => { const b = document.createElement('button'), d = D[i], v = document.createElement('b'); v.textContent = d ? short(d) : '·'; b.append(v); if (d?.conf < .5) b.className = 'twijfel'; b.setAttribute('aria-label', 'Pijl ' + (i + 1) + (d ? ': ' + name(d) : ': invoeren')); b.onclick = () => pad(i); return b; });
     const s = document.createElement('span'), sv = document.createElement('b'); sv.textContent = cur ? cur.score : 0; s.append(sv, 'deze beurt'); $('slots').replaceChildren(...S, s);
     if (ask) $('alts').replaceChildren(...ask.opts.map(([t, c]) => { const b = document.createElement('button'); b.textContent = t; b.onclick = () => act(c); return b; }));
@@ -58,6 +58,7 @@
     if (c.type === 'next') { doubt = null; if (watcher.seen) { watcher.rebase = true; watcher.busy = true; marks = []; } const t = game.next(); draw(); say(pre + summary(t)); return; }
     if (c.type === 'yes') { const d = game.open?.darts[doubt?.i]; if (d) d.conf = 1; doubt = null; draw(); if (heard && d) speak('Oké'); say(''); return; }
     if (c.type === 'status') { const s = (c.p != null ? [c.p] : game.players.map((_, i) => i)).map(i => `${game.players[i]} ${game.left[i]}`).join(', '); say(s); speak(s); return; }
+    if (c.type === 'finish') { const p = c.p ?? game.turnOf, k = p === game.turnOf ? 3 - (game.open?.darts.length || 0) : 3, f = checkout(game.left[p], k, game.doubleOut), m = f ? `${game.players[p]}, uit met ${f.map(name).join(', ')}` : `${game.players[p]} kan deze beurt niet uit. Nog ${game.left[p]}.`; say(m); speak(m); return; }
     if (c.type === 'add') { game.add({ ...c.d, src: 'stem', id: ++uid }); doubt = null; draw(); const m = name(c.d) === 'mis' ? 'Mis genoteerd.' + (game.full(game.open) ? ' ' + summary(game.open) : '') : 'Toegevoegd: ' + name(c.d); say(pre + m); if (heard) speak(m); return; }
     const r = c.type === 'total' ? game.fix({ p: c.p, total: c.total }) : c.type === 'turn' ? game.fix({ p: c.p, list: c.list }) : c.type === 'move' ? game.move(c.p) : game.fix(c);
     if (!r) { say(pre + 'Er is nog geen worp om te verbeteren.'); return; }
