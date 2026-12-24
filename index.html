@@ -9,8 +9,13 @@
   <p>Zet je telefoon schuin naast het bord op een statief. De camera telt, jij gooit.</p>
   <form id="form">
     <fieldset><legend>Wie gooien er?</legend><div id="names"></div><button type="button" id="addName" class="line">Speler erbij</button></fieldset>
-    <fieldset><legend>Spel</legend><div class="pick" id="start"><button type="button" data-v="301">301</button><button type="button" data-v="501">501</button><button type="button" data-v="701">701</button></div>
-      <label class="check"><input type="checkbox" id="dbl" checked> Uitgooien op een dubbel</label></fieldset>
+    <fieldset><legend>Spel</legend><div class="pick" id="start"><button type="button" data-v="101">101</button><button type="button" data-v="301">301</button><button type="button" data-v="501">501</button><button type="button" data-v="701">701</button></div>
+      <label class="check"><input type="checkbox" id="dbl" checked> Uitgooien op een dubbel</label>
+      <label class="check"><input type="checkbox" id="din"> Beginnen op een dubbel</label></fieldset>
+    <fieldset><legend>Wedstrijd</legend><div class="pick" id="fmtMode"><button type="button" data-v="first">Eerste tot</button><button type="button" data-v="best">Best of</button><button type="button" data-v="free">Vrij</button></div>
+      <div id="steps"><div class="step"><span id="lLegs">Legs</span><button type="button" data-k="legs" data-d="-1" aria-label="Minder legs">−</button><output id="nLegs"></output><button type="button" data-k="legs" data-d="1" aria-label="Meer legs">+</button></div>
+      <div class="step"><span>Sets</span><button type="button" data-k="sets" data-d="-1" aria-label="Minder sets">−</button><output id="nSets"></output><button type="button" data-k="sets" data-d="1" aria-label="Meer sets">+</button></div></div>
+      <p id="fmtInfo" aria-live="polite"></p></fieldset>
     <button class="go" id="goCam">Start met camera</button>
     <button type="button" class="line" id="goDemo">Probeer zonder dartbord</button>
     <button type="button" class="line" id="resume" hidden>Verder met het vorige spel</button>
@@ -24,11 +29,13 @@
     <div id="demo" hidden><button id="dThrow">Gooi een pijl</button><button id="dClear">Haal pijlen eruit</button><button id="dBounce">Bouncer</button><button id="dFall">Laat pijl vallen</button></div>
   </section>
   <section id="score">
+    <p id="fmt"></p>
     <div id="who"></div>
     <div id="left" aria-live="polite"></div>
     <div id="out"></div>
     <div id="slots"></div>
     <p id="msg" role="status"></p>
+    <p id="vraag" role="alert"></p>
     <div id="alts"></div>
     <form id="say" hidden><input id="sayText" placeholder="Typ wat je zou zeggen" autocomplete="off" aria-label="Correctie typen"><button>Ok</button></form>
     <nav><button id="mic">Stem aan</button><button id="undo">Herstel</button><button id="next">Volgende</button><button id="menu">Meer</button></nav>
@@ -38,7 +45,7 @@
 <dialog id="more"><h2>Meer</h2>
   <button class="line" id="mAim">Bord opnieuw zoeken</button><button class="line" id="mTurn">Bord draaien (20 staat verkeerd)</button><button class="line" id="mSpeak"></button>
   <button class="line" id="mSave" hidden>Bewaar testbeelden</button><button class="line" id="mNew">Nieuw spel</button>
-  <p>Zeg bijvoorbeeld: "nee, de laatste pijl was dubbel 16", "eerste was triple 19", "Gijs gooide 60", "bouncer", "Gijs is aan de beurt", "overgooien", "herstel", "volgende", "stand" of "wat moet ik gooien".</p>
+  <p>Zeg bijvoorbeeld: "nee, de laatste pijl was dubbel 16", "eerste was triple 19", "Gijs gooide 60", "bouncer", "Gijs is aan de beurt", "overgooien", "herstel", "volgende", "stand", "revanche" of "wat moet ik gooien".</p>
   <p>Beelden blijven op je telefoon. De spraakherkenning is die van je browser en kan geluid naar Apple of Google sturen.</p><button class="line" id="moreX">Sluiten</button></dialog>
 <video id="vid" playsinline muted autoplay></video>
 <script src="vision.js"></script><script src="game.js"></script><script src="voice.js"></script><script src="watcher.js"></script><script src="proefbord.js"></script><script src="app.js"></script>

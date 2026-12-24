@@ -1,21 +1,34 @@
 {
-  const $ = i => document.getElementById(i), V = Vision, { Game, dart, name, short, val, checkout } = Darts, KEY = 'smartdarts1';
+  const $ = i => document.getElementById(i), V = Vision, { Game, dart, name, short, val } = Darts, KEY = 'smartdarts1';
   const store = { get() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } }, set(o) { try { localStorage.setItem(KEY, JSON.stringify({ ...store.get(), ...o })); } catch {} } };
   const saved = store.get();
-  let game = null, demo = null, stream = null, timer = 0, cal = null, cand = null, lastTry = 0, marks = [], doubt = null, ask = null, speakOn = saved.speak !== false, uid = Date.now(), log = [], dl = null, aimT = 0;
+  let game = null, demo = null, stream = null, timer = 0, cal = null, cand = null, lastTry = 0, marks = [], wacht = [], ask = null, speakOn = saved.speak !== false, uid = Date.now(), log = [], dl = null, aimT = 0;
 
   // ---------- startscherm ----------
-  let names = saved.names || ['Gijs', 'Speler 2'], start = saved.start || 501;
+  let names = saved.names || ['Gijs', 'Speler 2'], start = saved.start || 501, fmt = { mode: 'first', legs: 3, sets: 1, ...saved.fmt };
   function drawNames() {
     $('names').replaceChildren(...names.map((n, i) => { const d = document.createElement('div'), t = document.createElement('input'); t.value = n; t.maxLength = 14; t.setAttribute('aria-label', 'Naam speler ' + (i + 1)); t.oninput = () => { names[i] = t.value; store.set({ names }); }; d.append(t); if (names.length > 1) { const x = document.createElement('button'); x.type = 'button'; x.textContent = 'Weg'; x.onclick = () => { names.splice(i, 1); store.set({ names }); drawNames(); }; d.append(x); } return d; }));
-    $('addName').hidden = names.length >= 4;
+    $('addName').hidden = names.length >= 4; drawFmt();
   }
   const drawStart = () => [...$('start').children].forEach(b => b.classList.toggle('on', +b.dataset.v === start));
+  // fmt.legs en fmt.sets zijn hoeveel je er moet winnen; bij best of tonen we het maximum aantal
+  const fmtMode = () => fmt.mode === 'best' && names.length > 2 ? 'first' : fmt.mode, setup = () => ({ players: names.map((n, i) => n.trim() || 'Speler ' + (i + 1)), start, doubleOut: $('dbl').checked, doubleIn: $('din').checked, legsTo: fmtMode() === 'free' ? 0 : fmt.legs, setsTo: fmtMode() === 'free' ? 1 : fmt.sets, bestOf: fmtMode() === 'best' });
+  function drawFmt() {
+    const m = fmtMode(), show = k => m === 'best' ? 2 * k - 1 : k;
+    [...$('fmtMode').children].forEach(b => { b.classList.toggle('on', b.dataset.v === m); b.hidden = b.dataset.v === 'best' && names.length > 2; });
+    $('steps').hidden = m === 'free'; $('nLegs').textContent = show(fmt.legs); $('nSets').textContent = fmt.sets > 1 ? show(fmt.sets) : 'Geen'; $('lLegs').textContent = fmt.sets > 1 ? 'Legs per set' : 'Legs';
+    const legs = fmt.legs === 1 ? '1 leg' : fmt.legs + ' legs';
+    $('fmtInfo').textContent = m === 'free' ? 'Je speelt door zolang je wilt. De gewonnen legs worden geteld.' : fmt.sets > 1 ? `Wie ${legs} wint, pakt de set. Wie ${fmt.sets} sets wint, wint de wedstrijd.` : `Wie ${legs} wint, wint de wedstrijd.`;
+  }
+  const setFmt = o => { Object.assign(fmt, o); store.set({ fmt }); drawFmt(); };
+  $('fmtMode').onclick = e => { if (e.target.dataset.v) setFmt({ mode: e.target.dataset.v }); };
+  $('steps').onclick = e => { const { k, d } = e.target.dataset; if (k) setFmt({ [k]: Math.min(k === 'sets' ? 7 : 11, Math.max(1, fmt[k] + +d)) }); };
+  $('din').checked = !!saved.din; $('din').onchange = () => store.set({ din: $('din').checked });
   $('addName').onclick = () => { names.push('Speler ' + (names.length + 1)); store.set({ names }); drawNames(); };
   $('start').onclick = e => { if (e.target.dataset.v) { start = +e.target.dataset.v; store.set({ start }); drawStart(); } };
   $('dbl').checked = saved.dbl !== false; $('dbl').onchange = () => store.set({ dbl: $('dbl').checked });
   drawNames(); drawStart();
-  const fresh = () => new Game({ players: names.map((n, i) => n.trim() || 'Speler ' + (i + 1)), start, doubleOut: $('dbl').checked });
+  const fresh = () => new Game(setup());
   $('form').onsubmit = e => { e.preventDefault(); game = fresh(); open('cam', true); };
   $('goDemo').onclick = () => { game = fresh(); open('demo', true); };
   if (saved.game?.turns) {
@@ -34,61 +47,127 @@
   function cover(text, btn, fn, alt, altFn) { $('cover').hidden = false; $('coverText').textContent = text; $('coverBtn').hidden = !btn; $('coverBtn').textContent = btn || ''; $('coverBtn').onclick = fn; $('coverAlt').hidden = !alt; $('coverAlt').textContent = alt || ''; $('coverAlt').onclick = altFn || null; }
   const say = t => { $('msg').textContent = t; };
   function draw() {
-    const t = game.open || game.turns[game.turns.length - 1], cur = game.open, p = game.turnOf;
-    $('who').replaceChildren(...game.players.map((n, i) => { const d = document.createElement('div'), b = document.createElement('b'); d.className = i === p ? 'on' : ''; b.textContent = n; d.append(b, Object.assign(document.createElement('span'), { textContent: `${game.left[i]} · legs ${game.legs[i]} · gem. ${game.avg[i].toFixed(0)}` })); return d; }));
+    const t = game.open || game.turns[game.turns.length - 1], cur = game.open || game.winTurn, p = game.turnOf; $('fmt').textContent = game.format[0].toUpperCase() + game.format.slice(1);
+    $('who').replaceChildren(...game.players.map((n, i) => { const d = document.createElement('div'), b = document.createElement('b'); d.className = i === p ? 'on' : ''; b.textContent = n; d.append(b, Object.assign(document.createElement('span'), { textContent: `${game.left[i]} · gem. ${game.avg[i].toFixed(0)}` }), Object.assign(document.createElement('span'), { className: 'tally', textContent: (game.setsTo > 1 ? `Sets ${game.sets[i]} · ` : '') + `Legs ${game.legs[i]}` })); return d; }));
     $('left').textContent = cur?.bust ? 'Bust' : cur?.win ? 'Uit!' : game.left[p]; $('left').className = cur?.bust ? 'bust' : cur?.win ? 'win' : '';
-    const n = 3 - (cur?.darts.length || 0), c = !cur || !game.full(cur) ? checkout(game.left[p], n, game.doubleOut) : null; $('out').replaceChildren(); if (c) { $('out').append('Uit met', ...c.map((d, i) => { const b = document.createElement('b'); b.textContent = short(d); if (!i) b.className = 'nu'; return b; })); $('out').setAttribute('aria-label', 'Uit met ' + c.map(name).join(', ')); } else $('out').removeAttribute('aria-label');
-    const D = cur?.darts || [], S = [0, 1, 2].map(i => { const b = document.createElement('button'), d = D[i], v = document.createElement('b'); v.textContent = d ? short(d) : '·'; b.append(v); if (d?.conf < .5) b.className = 'twijfel'; b.setAttribute('aria-label', 'Pijl ' + (i + 1) + (d ? ': ' + name(d) : ': invoeren')); b.onclick = () => pad(i); return b; });
+    const c = game.finish(p); $('out').replaceChildren(); if (c) { $('out').append('Uit met', ...c.map((d, i) => { const b = document.createElement('b'); b.textContent = short(d); if (!i) b.className = 'nu'; return b; })); $('out').setAttribute('aria-label', 'Uit met ' + c.map(name).join(', ')); } else $('out').removeAttribute('aria-label');
+    if (game.winner != null && !game.question()) { const b = document.createElement('b'), r = document.createElement('button'); b.className = 'kampioen'; b.textContent = `${game.players[p]} wint!`; r.textContent = 'Revanche'; r.onclick = () => act({ type: 'rematch' }); $('out').append(b, r); }
+    else if (!game.inn[p] && !game.full(cur)) $('out').textContent = 'Begin op een dubbel';
+    const D = cur?.darts || [], S = [0, 1, 2].map(i => { const b = document.createElement('button'), d = D[i], v = document.createElement('b'); v.textContent = d ? (d.soort === 'onbekend' ? '?' : short(d)) : '·'; b.append(v); if (d?.vraag) b.className = 'twijfel'; b.setAttribute('aria-label', 'Pijl ' + (i + 1) + (d ? ': ' + name(d) : ': invoeren')); b.onclick = () => pad(i); return b; });
     const s = document.createElement('span'), sv = document.createElement('b'); sv.textContent = cur ? cur.score : 0; s.append(sv, 'deze beurt'); $('slots').replaceChildren(...S, s);
-    if (ask) $('alts').replaceChildren(...ask.opts.map(([t, c]) => { const b = document.createElement('button'); b.textContent = t; b.onclick = () => act(c); return b; }));
-    else $('alts').replaceChildren(...(doubt && cur && D[doubt.i] ? [D[doubt.i], ...doubt.alts].map((d, k) => { const b = document.createElement('button'); b.textContent = short(d); b.onclick = () => { if (k) act({ type: 'fix', p: null, i: doubt.i, d: { n: d.n, m: d.m } }); else act({ type: 'yes' }); }; return b; }) : []));
+    const v = vraag() || (ask && { text: ask.text, opts: ask.opts }); $('vraag').textContent = v ? v.text : ''; $('score').classList.toggle('vraagt', !!v);
+    $('alts').replaceChildren(...(v ? v.opts : []).map(([t, f]) => { const b = document.createElement('button'); b.textContent = t; b.onclick = typeof f === 'function' ? f : () => act(f); return b; }));
     store.set({ game: game.toJSON() });
   }
-  const summary = t => t.win ? `${game.players[t.p]} gooit uit!` : t.bust ? `${game.players[t.p]}, bust. Blijft ${t.after}.` : `${game.players[t.p]}, ${t.score}. Nog ${t.after}.`;
+  const tally = a => game.players.map((n, i) => `${n} ${a[i]}`).join(', ');
+  const summary = t => t.win ? `${game.players[t.p]} wint de ${{ leg: 'leg', set: 'set', match: 'wedstrijd' }[t.won]}! ${game.setsTo > 1 && t.won !== 'leg' ? 'Sets' : 'Legs'}: ${tally(t.tally)}.` : t.bust ? `${game.players[t.p]}, bust. Blijft ${t.after}.` : `${game.players[t.p]}, ${t.score}. Nog ${t.after}.`;
+
+  // De vraag die de speler eerst moet beantwoorden. Zolang die openstaat gaat het spel niet naar de volgende beurt.
+  const TEL = ['eerste', 'tweede', 'derde', 'vierde'], sluitkop = () => game.open?.sluit ? game.players[game.open.p] + ': ' : '';
+  function vraag() {
+    const q = game?.question(); if (!q) return null; const { t, i, d } = q, kop = sluitkop(), kies = k => () => pad(k);
+    if (q.k === 'vierde') return { text: kop + 'Ik zie vier pijlen. Welke telt niet mee?', speak: 'Ik zie vier pijlen. Welke telt niet mee?', opts: [...t.darts, t.extra].map((d, k) => [`${short(d)} (${k + 1}e)`, { type: 'remove', i: k }]) };
+    if (q.k === 'mist') {
+      const één = q.n === 1, k = t.darts.length, wat = k ? `Ik zag ${k === 1 ? 'maar 1 pijl' : 'maar 2 pijlen'}. ${één ? 'Wat was de derde?' : 'Wat waren de andere twee?'}` : 'Ik heb geen pijlen gezien. Wat is er gegooid?';
+      return { text: kop + wat, speak: wat, opts: [['Invoeren', kies(k)], [één ? 'Telt 0' : 'Rest telt 0', { type: 'fill' }], ['Ik gooi nog', { type: 'reopen' }]] };
+    }
+    if (d.soort === 'onbekend') return { text: `${kop}Pijl ${i + 1} kan ik niet lezen. Wat was het?`, speak: `De ${TEL[i]} pijl kan ik niet lezen. Wat was het?`, opts: [['Invoeren', kies(i)], ['Mis: 0', { type: 'fix', p: null, i, d: { n: 0, m: 0 } }], ['Geen pijl', { type: 'none' }]] };
+    if (d.soort === 'uit') return { text: `${kop}Pijl ${i + 1} (${name(d)}) zit niet meer in het bord. Telt die als 0?`, speak: `Pijl ${i + 1} is eruit gevallen. Telt die als nul?`, opts: [['Telt 0', { type: 'yes' }], [`Laat ${short(d)} staan`, { type: 'no' }]] };
+    const of = [d, ...d.vraag].map(name).join(' of ');
+    return { text: `${kop}Pijl ${i + 1}: ${of}?`, speak: `${TEL[i]} pijl: ${of}?`, opts: [[short(d), { type: 'yes' }], ...d.vraag.map(a => [short(a), { type: 'fix', p: null, i, d: { n: a.n, m: a.m } }]), ['Anders', kies(i)]] };
+  }
+  const vast = () => !!(game.open?.sluit && game.question());
+  // Rond de beurt af als alles bekend is, en zeg wat er nu speelt: het antwoord, de uitslag en zo nodig de vraag
+  function verder(m = '', aloud = false, pre = '') {
+    const t = game.open; let klaar = false;
+    if (t?.sluit && !game.question()) {
+      const naar = t.naar, why = t.sluit; if (why !== 'takeout') clearBoard(); ask = null; game.next();
+      if (game.winner == null) { if (naar != null) game.setTurn(naar); klaar = true; } else game.reopen();
+      const s = summary(t); m = t.gemeld && !m && naar == null ? `${game.players[game.turnOf]} is aan de beurt.` : m + (t.gemeld ? '' : (m && ' ') + s); if (!t.gemeld) aloud = true; if (naar != null) m += ` ${game.players[game.turnOf]} is aan de beurt.`;
+    } else if (t && game.full(t) && !game.question() && !t.gemeld) { m += (m && ' ') + summary(t); t.gemeld = aloud = true; }
+    draw(); const v = vraag(); say(pre + m); if (v) speak((aloud && m ? m + ' ' : '') + v.speak); else if (aloud && m) speak(m);
+    // pijlen die gegooid zijn terwijl de vraag openstond, tellen nu alsnog
+    if (klaar || !vast()) while (wacht.length && !vast()) { const n = wacht.length; wacht.shift()(); if (wacht.length >= n) break; }
+  }
 
   // ---------- opdrachten (stem, knoppen, camera) ----------
+  const clearBoard = () => { if (watcher.seen) { watcher.rebase = true; watcher.busy = true; marks = []; } }; // pijlen die nu nog in het bord zitten horen bij de vorige beurt
   function act(c, heard) {
-    const q = ask; ask = null;
-    if (q && c.type === 'yes') return act(q.yes, heard);
-    if (c.type === 'no') { draw(); say(q ? 'Oké, dan verandert er niets.' : 'Zeg erbij wat het wel was, bijvoorbeeld "nee, dubbel 16".'); return; }
-    const pre = heard ? `Verstaan: "${heard}". ` : '';
-    if (c.type === 'undo') { doubt = null; const ok = game.undo(); draw(); say(ok ? pre + 'Hersteld.' : 'Er is niets om te herstellen.'); if (heard) speak('Hersteld'); return; }
-    if (c.type === 'who') { doubt = null; game.setTurn(c.p); draw(); const m = game.players[c.p] + ' is aan de beurt.'; say(pre + m); if (heard) speak(m); return; }
-    if (c.type === 'drop') { doubt = null; const d = game.drop(); draw(); const m = d ? 'Pijl weggehaald, gooi maar opnieuw.' : 'Er is geen pijl om weg te halen.'; say(pre + m); if (heard) speak(m); return; }
-    if (c.type === 'next') { doubt = null; if (watcher.seen) { watcher.rebase = true; watcher.busy = true; marks = []; } const t = game.next(); draw(); say(pre + summary(t)); return; }
-    if (c.type === 'yes') { const d = game.open?.darts[doubt?.i]; if (d) d.conf = 1; doubt = null; draw(); if (heard && d) speak('Oké'); say(''); return; }
-    if (c.type === 'status') { const s = (c.p != null ? [c.p] : game.players.map((_, i) => i)).map(i => `${game.players[i]} ${game.left[i]}`).join(', '); say(s); speak(s); return; }
-    if (c.type === 'finish') { const p = c.p ?? game.turnOf, k = p === game.turnOf ? 3 - (game.open?.darts.length || 0) : 3, f = checkout(game.left[p], k, game.doubleOut), m = f ? `${game.players[p]}, uit met ${f.map(name).join(', ')}` : `${game.players[p]} kan deze beurt niet uit. Nog ${game.left[p]}.`; say(m); speak(m); return; }
-    if (c.type === 'add') { game.add({ ...c.d, src: 'stem', id: ++uid }); doubt = null; draw(); const m = name(c.d) === 'mis' ? 'Mis genoteerd.' + (game.full(game.open) ? ' ' + summary(game.open) : '') : 'Toegevoegd: ' + name(c.d); say(pre + m); if (heard) speak(m); return; }
+    const a = ask, q = game.question(), pre = heard ? `Verstaan: "${heard}". ` : '', luid = !!heard; ask = null;
+    if (a && !q && c.type === 'yes') return act(a.yes, heard);
+    const opnieuw = () => { const v = vraag(); draw(); say(pre + 'Ik wacht nog op je antwoord.'); speak(v.speak); };
+    if (c.type === 'yes') { if (!q) { draw(); say(''); return; } if (q.k !== 'twijfel' || q.d.soort === 'onbekend') return opnieuw(); if (q.d.soort === 'uit') return act({ type: 'fix', p: null, i: q.i, d: { n: 0, m: 0 } }, heard); game.confirm(q.i); return verder('Oké.', luid, pre); }
+    if (c.type === 'no') { if (q?.d?.soort === 'uit') { game.confirm(q.i); return verder('Oké, die blijft staan.', luid, pre); } draw(); say(a ? 'Oké, dan verandert er niets.' : 'Zeg erbij wat het wel was, bijvoorbeeld "nee, dubbel 16".'); return; }
+    if (c.type === 'none') { if (q?.d?.soort !== 'onbekend') { if (q?.k === 'mist') return act({ type: 'fill' }, heard); draw(); return; } game.remove(q.i); if (!game.open?.sluit) watcher.forget(); return verder('Oké, dat was geen pijl.', luid, pre); }
+    if (c.type === 'remove') { if (q?.k !== 'vierde') return; const d = [...q.t.darts, q.t.extra][c.i]; game.remove(c.i); return verder(`${name(d)} telt niet mee.`, luid, pre); }
+    if (c.type === 'fill') { if (q?.k !== 'mist') { draw(); if (q) opnieuw(); return; } game.fill(); return verder('Genoteerd.', luid, pre); }
+    if (c.type === 'reopen') { if (!game.open?.sluit) { draw(); return; } game.reopen(); return verder('Oké, gooi maar verder.', luid, pre); }
+    if (c.type === 'undo') { const ok = game.undo(); verder(ok ? 'Hersteld.' : 'Er is niets om te herstellen.', luid, pre); return; }
+    if (game.winner != null && ['add', 'who'].includes(c.type)) { draw(); say('De wedstrijd is klaar. Kies revanche of een nieuw spel.'); return; }
+    if (c.type === 'rematch') { if (game.winner == null || q) { draw(); say(q ? 'Beantwoord eerst de vraag.' : 'De wedstrijd is nog bezig. Een nieuw spel start je via Meer.'); return; } clearBoard(); wacht = []; game = game.rematch(); draw(); const m = `Revanche. ${game.players[game.turnOf]} begint.`; say(m); speak(m); return; }
+    if (c.type === 'who') { const t = game.open; if (t && t.p === c.p) { draw(); say(`${game.players[c.p]} is al aan de beurt.`); return; } if (t && (t.darts.length || t.sluit)) { game.close(t.sluit || 'next', c.p); return verder('', luid, pre); } game.setTurn(c.p); return verder(game.players[c.p] + ' is aan de beurt.', luid, pre); }
+    if (c.type === 'drop') { const d = game.drop(); return verder(d ? 'Pijl weggehaald, gooi maar opnieuw.' : 'Er is geen pijl om weg te halen.', luid, pre); }
+    if (c.type === 'next') { if (game.winner != null && !q) { draw(); say(pre + summary(game.winTurn)); return; } if (vast()) return opnieuw(); game.close('next'); return verder('', luid, pre); }
+    if (c.type === 'status') { const s = (c.p != null ? [c.p] : game.players.map((_, i) => i)).map(i => `${game.players[i]} ${game.left[i]}`).join(', ') + (game.setsTo > 1 ? `. Sets: ${tally(game.sets)}` : '') + `. Legs: ${tally(game.legs)}.`; draw(); say(s); speak(s); return; }
+    if (c.type === 'finish') { const p = c.p ?? game.turnOf, f = game.finish(p), m = f ? `${game.players[p]}, uit met ${f.map(name).join(', ')}` : `${game.players[p]} kan deze beurt niet uit. Nog ${game.left[p]}.`; draw(); say(m); speak(m); return; }
+    if (c.type === 'add') { if (q && game.full(game.open)) return opnieuw(); game.add({ ...c.d, src: 'stem', id: ++uid }); return verder(name(c.d) === 'mis' ? 'Mis genoteerd.' : `Toegevoegd: ${name(c.d)}.`, luid, pre); }
     const r = c.type === 'total' ? game.fix({ p: c.p, total: c.total }) : c.type === 'turn' ? game.fix({ p: c.p, list: c.list }) : c.type === 'move' ? game.move(c.p) : game.fix(c);
-    if (!r) { say(pre + 'Er is nog geen worp om te verbeteren.'); return; }
-    doubt = null; draw(); const m = `Verbeterd. ${summary(r.turn)}`; say(pre + m); if (heard) speak(m);
+    if (!r) { draw(); say(pre + 'Er is nog geen worp om te verbeteren.'); return; }
+    r.turn.gemeld = false; if (r.turn === game.open && (r.turn.sluit || game.full(r.turn) || game.question())) return verder(game.question() ? 'Genoteerd.' : '', luid, pre);
+    r.turn.gemeld = game.full(r.turn); verder(`Verbeterd. ${summary(r.turn)}`, luid, pre);
   }
-  function hear(text) { const c = (Array.isArray(text) ? text : [text]).map(x => [Voice.parse(x, game.players, !!doubt || !!ask), x]).find(x => x[0]); if (c) act(c[0], c[1]); else say(`Verstaan: "${[].concat(text)[0]}"`); return !!c; }
+  // Staat er een vraag open, dan is een los antwoord ("triple 20", "mis") het antwoord op die vraag
+  function answer(c, text) {
+    const q = game.question(); if (!q || c.p != null) return c; const laatste = /laatste|vorige/i.test(text), nee = /^\s*nee/i.test(text);
+    if (q.k === 'vierde') return c.type === 'fix' && !val(c.d) ? { type: 'remove', i: c.i === 'last' ? 3 : c.i } : c;
+    if (q.k === 'mist') return c.type === 'fix' && c.i === 'last' && !laatste && !nee ? { type: 'add', d: c.d } : c;
+    if (c.type === 'fill' && q.d.soort === 'onbekend') return { type: /pijl/i.test(text) ? 'none' : 'fix', p: null, i: q.i, d: { n: 0, m: 0 } };
+    if (c.type === 'fix' && c.i === 'last' && !laatste) return { ...c, i: q.i };
+    return c.type === 'add' && !val(c.d) && !/bouncer/i.test(text) ? { type: 'fix', p: null, i: q.i, d: c.d } : c;
+  }
+  function hear(text) { const c = (Array.isArray(text) ? text : [text]).map(x => [Voice.parse(x, game.players, !!game.question() || !!ask), x]).find(x => x[0]); if (c) act(answer(...c), c[1]); else say(`Verstaan: "${[].concat(text)[0]}"`); return !!c; }
 
+  // De beurt is nog niet rond: onthoud wat er nu gebeurt en speel het af zodra de vraag beantwoord is
+  function later(fn) { wacht.push(fn); const v = vraag(); draw(); say('Ik onthoud wat er nu gegooid wordt. Eerst nog een antwoord.'); speak(v.speak); }
+  const TWIJFEL = .6, opties = d => d.alts.filter(a => a.d <= 5 && !V.same(a, d)).slice(0, 2).map(a => ({ n: a.n, m: a.m }));
+  function pijlen(list, seen, echt) {
+    let m = '';
+    for (let k = 0; k < list.length; k++) {
+      const d = list[k], t = game.open; ask = null;
+      if (game.winner != null && !game.question()) { say('De wedstrijd is klaar. Kies revanche of een nieuw spel.'); return; }
+      if (t?.sluit === 'takeout') { if (vast()) return later(() => pijlen(list.slice(k), seen, echt)); } else if (t?.sluit) game.reopen();
+      if (game.full(t)) {
+        if (seen > list.length) { // meer pijlen in het bord dan er in een beurt passen
+          if (t.steps.length === 3 && t.total == null) { if (!t.extra) game.extra({ n: d.n, m: d.m, id: d.id, src: 'camera', ...(d.conf < TWIJFEL && { soort: 'twijfel', vraag: opties(d) }) }); m = ''; } else m = 'Deze pijl telt niet mee, de beurt was al klaar.';
+          break;
+        }
+        if (game.question()) { t.sluit = 'takeout'; return later(() => pijlen(list.slice(k), seen, echt)); }
+      }
+      game.add({ n: d.n, m: d.m, conf: +d.conf.toFixed(2), src: 'camera', id: d.id });
+      const i = game.open.darts.length - 1;
+      if (d.soort) game.doubt(i, d.soort, []); else if (d.conf < TWIJFEL || d.conf < .9 && matters(d)) game.doubt(i, 'twijfel', opties(d));
+      m = (d.soort ? 'Er kwam een pijl bij.' : 'Gezien: ' + name(d) + '.') + (echt ? ` (echt: ${echt})` : '');
+    }
+    game.replay(); verder(m);
+  }
   const watcher = new Watcher({
     dart(list, before, after) {
-      for (const d of list) {
-        if (game.full(game.open) && watcher.seen > list.length) { say('Deze pijl telt niet meer mee, de beurt is al klaar.'); break; } ask = null; const id = d.id = ++uid; marks.push(d);
-        game.add({ n: d.n, m: d.m, conf: +d.conf.toFixed(2), src: 'camera', id }); log.push({ id, soort: 'pijl', gezien: short(d), zekerheid: +d.conf.toFixed(2), x: +d.x.toFixed(1), y: +d.y.toFixed(1), H: cal.H, beeld: shot(after) });
-        const i = game.open.darts.length - 1; doubt = (d.conf < .5 || d.conf < .9 && matters(d)) && d.alts.length ? { i, alts: d.alts.filter(a => a.d <= 5).slice(0, 2) } : null; if (doubt && !doubt.alts.length) doubt = null;
-        const real = demo?.last ? ` (echt: ${name(demo.last)})` : '';
-        if (game.full(game.open)) { say(summary(game.open) + real); speak((doubt ? `Twijfel over ${name(d)}. ` : '') + summary(game.open)); }
-        else if (doubt) { say(`Twijfel: ${name(d)} of ${name(doubt.alts[0])}?${real}`); speak(`${name(d)} of ${name(doubt.alts[0])}?`); }
-        else say('Gezien: ' + name(d) + real);
-      }
-      trim(); draw();
+      for (const d of list) { d.id = ++uid; marks.push(d); log.push({ id: d.id, soort: 'pijl', gezien: short(d), zekerheid: +d.conf.toFixed(2), x: +d.x.toFixed(1), y: +d.y.toFixed(1), H: cal.H, beeld: shot(after) }); }
+      trim(); pijlen(list, watcher.seen, demo?.last ? name(demo.last) : '');
     },
+    // er zit iets nieuws in het bord, maar de pijl is niet te lezen
+    unclear() { const id = ++uid; pijlen([{ n: 0, m: 0, conf: 0, alts: [], soort: 'onbekend', id }], watcher.seen, ''); },
+    fourth(d) { d.id = ++uid; pijlen([d], 4, ''); },
     // beweging gezien, maar geen pijl erbij
-    bounce() { if (demo && !demo.bounced) return; if (doubt || (game.open && game.full(game.open))) return; ask = { yes: { type: 'add', d: { n: 0, m: 0 } }, opts: [['Bouncer of mis: telt 0', { type: 'yes' }], ['Er is niet gegooid', { type: 'no' }]] }; draw(); say('Ik zag beweging, maar geen nieuwe pijl. Was het een bouncer?'); speak('Bouncer?'); const a = ask; setTimeout(() => { if (ask === a) { ask = null; draw(); say(''); } }, 15000); },
-    fell(w) { const i = game.open ? game.open.darts.findIndex(x => x.id === w.id) : -1, d = game.open?.darts[i]; if (!d) return; marks = marks.filter(m => m !== w); ask = { yes: { type: 'fix', p: null, i, d: { n: 0, m: 0 } }, opts: [['Telt 0', { type: 'yes' }], [`Laat ${short(d)} staan`, { type: 'no' }]] }; draw(); say(`Pijl ${i + 1} (${name(d)}) zit niet meer in het bord. Telt die als 0?`); speak(`Pijl ${i + 1} is eruit gevallen. Telt die als nul?`); },
+    bounce() { if (demo && !demo.bounced) return; if (game.question() || game.winner != null || game.full(game.open)) return; ask = { text: 'Ik zag beweging, maar geen nieuwe pijl. Was het een bouncer?', yes: { type: 'add', d: { n: 0, m: 0 } }, opts: [['Bouncer of mis: telt 0', { type: 'yes' }], ['Er is niet gegooid', { type: 'no' }]] }; draw(); say(''); speak('Bouncer?'); },
+    fell(w) { const i = game.open ? game.open.darts.findIndex(x => x.id === w.id) : -1; if (i < 0 || game.open.sluit) return; marks = marks.filter(m => m !== w); ask = null; game.doubt(i, 'uit', []); verder(); },
     stuck() { say('Er zit nog een pijl in het bord. Haal hem eruit of zeg "volgende".'); speak('Er zit nog een pijl in het bord.'); },
-    takeout() { ask = null; marks = []; const t = game.open; doubt = null; if (!t) return; const n = t.darts.length, full = game.full(t); game.next(); draw(); if (!full) { const m = `${summary(t)}`; say(`${m} Ik zag ${n} ${n === 1 ? 'pijl' : 'pijlen'}.`); speak(`${n} ${n === 1 ? 'pijl' : 'pijlen'} gezien. ${m}`); } else say(game.players[game.turnOf] + ' is aan de beurt.'); },
+    takeout() { ask = null; marks = []; if (!game.open) { draw(); return; } if (vast()) { if (wacht.length) wacht.push(() => watcher.on.takeout()); return; } if (game.winner != null && !game.question()) return; game.close('takeout'); verder(); },
     moved() { say('De camera is verschoven. Ik zoek het bord opnieuw.'); seek(true); },
     state(s) { if (cal) $('hint').textContent = s === 'beweging' ? 'Beweging, even wachten' : ''; }
   });
   // Maakt de twijfel verschil voor uitgooien of bust? Dan liever een keer extra vragen
-  const matters = d => { const t = game.open; if (!t) return false; const rest = t.before - t.darts.slice(0, -1).reduce((s, q) => s + val(q), 0), end = q => { const r = rest - val(q); return r === 0 && (!game.doubleOut || q.m === 2) ? 'uit' : r < (game.doubleOut ? 2 : 1) ? 'bust' : 'door'; }; return d.alts.some(a => end(a) !== end(d)); };
+  const matters = d => { const t = game.open; if (!t || !d.alts) return false; const { left: rest, on } = t.steps[t.steps.length - 1], end = q => { if (!on && q.m !== 2) return 'niet in'; const r = rest - val(q); return r === 0 && (!game.doubleOut || q.m === 2) ? 'uit' : r < (game.doubleOut ? 2 : 1) ? 'bust' : 'door'; }; return d.alts.some(a => end(a) !== end(d)); };
   function shot(f) { const c = document.createElement('canvas'); c.width = f.width; c.height = f.height; c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(f.data), f.width, f.height), 0, 0); return c.toDataURL('image/jpeg', .75); }
   const trim = () => { while (log.length > 60) log.shift(); };
 
@@ -132,7 +211,7 @@
     if (!cal) return; const P = (X, Y) => { const p = V.ap(cal.H, X, Y); return [(p[0] * k - b.x) * s, (p[1] * k - b.y) * s]; };
     x.strokeStyle = 'rgba(243,233,210,.85)'; x.lineWidth = 1.5; for (const r of [170, 107]) { x.beginPath(); for (let a = 0; a <= 72; a++) x.lineTo(...P(r * Math.sin(a * Math.PI / 36), r * Math.cos(a * Math.PI / 36))); x.stroke(); }
     x.fillStyle = '#f3e9d2'; x.font = '700 20px "Barlow Condensed",sans-serif'; x.textAlign = 'center'; x.fillText('20', ...P(0, 182));
-    for (const m of marks) { const p = P(m.x, m.y); x.lineWidth = 3; x.strokeStyle = '#141312'; x.beginPath(); x.arc(...p, 10, 0, 7); x.stroke(); x.strokeStyle = m.conf < .5 ? '#f0b429' : '#45d58a'; x.lineWidth = 2.5; x.beginPath(); x.arc(...p, 8, 0, 7); x.stroke(); }
+    for (const m of marks) { const p = P(m.x, m.y); x.lineWidth = 3; x.strokeStyle = '#141312'; x.beginPath(); x.arc(...p, 10, 0, 7); x.stroke(); x.strokeStyle = m.conf < TWIJFEL ? '#f0b429' : '#45d58a'; x.lineWidth = 2.5; x.beginPath(); x.arc(...p, 8, 0, 7); x.stroke(); }
   }
 
   // ---------- proefbord ----------
@@ -164,12 +243,12 @@
   // ---------- knoppen ----------
   let slot = 0, mult = 1; const padM = () => [...$('mult').children].forEach(b => b.classList.toggle('on', +b.dataset.v === mult));
   $('nums').append(...[...Array(20)].map((_, i) => i + 1).concat([25, 50, 0]).map(n => { const b = document.createElement('button'); b.textContent = n === 50 ? 'Bull' : n || 'Mis'; b.onclick = () => { const d = n === 50 ? dart(25, 2) : n === 25 ? dart(25, 1) : n ? dart(n, mult) : dart(0, 0); $('pad').close(); if (!game.open || slot >= game.open.darts.length) act({ type: 'add', d }); else act({ type: 'fix', p: null, i: slot, d }); }; return b; }));
-  function pad(i) { slot = i; mult = 1; padM(); $('padTitle').textContent = game.open && i < game.open.darts.length ? `Pijl ${i + 1} verbeteren` : 'Pijl invoeren'; $('pad').showModal(); }
+  function pad(i) { slot = Math.min(i, game.open?.darts.length || 0); mult = 1; padM(); $('padTitle').textContent = game.open && i < game.open.darts.length ? `Pijl ${i + 1} verbeteren` : 'Pijl invoeren'; $('pad').showModal(); }
   $('mult').onclick = e => { if (e.target.dataset.v) { mult = +e.target.dataset.v; padM(); } }; $('padX').onclick = () => $('pad').close(); $('moreX').onclick = () => $('more').close();
   $('undo').onclick = () => act({ type: 'undo' }); $('next').onclick = () => act({ type: 'next' }); $('menu').onclick = () => $('more').showModal();
   $('mAim').onclick = () => { $('more').close(); seek(); }; $('mTurn').onclick = () => { if (cal) { cal.H = V.rotate(cal.H, 2).map((v, _, a) => v / a[8]); delete cal.Hi; } };
   const sp = () => { $('mSpeak').textContent = speakOn ? 'Score voorlezen: aan' : 'Score voorlezen: uit'; }; sp(); $('mSpeak').onclick = () => { speakOn = !speakOn; store.set({ speak: speakOn }); sp(); };
-  $('mNew').onclick = () => { clearInterval(timer); stream?.getTracks().forEach(t => { t.onended = null; t.stop(); }); stream = null; mic(false); if (!SR) $('say').hidden = true; try { localStorage.setItem(KEY, JSON.stringify({ ...store.get(), game: null, asked: 0 })); } catch {} $('more').close(); $('play').hidden = true; $('setup').hidden = false; $('resume').hidden = true; doubt = null; };
+  $('mNew').onclick = () => { clearInterval(timer); stream?.getTracks().forEach(t => { t.onended = null; t.stop(); }); stream = null; mic(false); if (!SR) $('say').hidden = true; try { localStorage.setItem(KEY, JSON.stringify({ ...store.get(), game: null, asked: 0 })); } catch {} $('more').close(); $('play').hidden = true; $('setup').hidden = false; $('resume').hidden = true; wacht = []; ask = null; };
   if (!window.claude) { $('mSave').hidden = false; dl = { save: async ({ filename, data }) => { const f = new File([data], filename, { type: 'application/json' }); if (navigator.canShare?.({ files: [f] })) return navigator.share({ files: [f] }); const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = filename; a.click(); } }; navigator.serviceWorker?.register('sw.js').catch(() => {}); }
   window.claude?.use?.('downloads').then(d => { if (d) { dl = d; $('mSave').hidden = false; } }).catch(() => {});
   $('mSave').onclick = async () => { const all = new Map(game.turns.flatMap(t => t.darts).map(d => [d.id, d])); const out = log.map(l => ({ ...l, uiteindelijk: all.has(l.id) ? short(all.get(l.id)) : undefined })); $('more').close(); if (!out.length) return say('Er zijn nog geen beelden.'); try { await dl.save({ filename: 'smart-darts-testbeelden.json', data: JSON.stringify(out) }); say('Testbeelden bewaard.'); } catch { say('Bewaren is niet gelukt.'); } };

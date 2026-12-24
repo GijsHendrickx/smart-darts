@@ -46,7 +46,11 @@
     const has = r => w.some(x => r.test(x)), t = w.join(' ');
     if (/^(herstel|ongedaan|undo|terug|maak ongedaan)\b/.test(t)) return { type: 'undo' };
     if (/^(volgende|volgende speler|volgende beurt|beurt klaar|klaar)$/.test(t)) return { type: 'next' };
-    if (/^(stand|wat is de stand|hoeveel (nog|moet|staat).*|wat (heb|moet) ik nog.*)$/.test(t)) return { type: 'status', p };
+    if (/^(stand|wat is de stand|hoeveel (nog|moet|staat|legs|sets).*|(de )?stand in (de )?(legs|sets)|wat (heb|moet) ik nog.*)$/.test(t)) return { type: 'status', p };
+    if (/^(niets|niks|geen|(helemaal )?(niets|niks|geen) (meer|gegooid)|geen pijl(en)?( meer)?|(er was )?(niets|niks)( meer)?|niet (meer )?gegooid|(alles|allemaal|de rest|rest)( (was|is|waren))? mis|(twee|drie|2|3) keer mis)$/.test(t)) return { type: 'fill' };
+    if (/^((nee )?ik (gooi|moet) nog.*|(ik ben )?nog niet klaar|nog niet)$/.test(t)) return { type: 'reopen' };
+    if (/^(was |dat was |er was )?geen pijl$/.test(t)) return { type: 'none' };
+    if (/^(revanche|rematch|nog een (potje|wedstrijd)|nieuwe wedstrijd)$/.test(t)) return { type: 'rematch' };
     if (/^(finish|uitgooien|wat is (de|mijn) finish|wat moet ik gooien|waar moet ik op gooien|hoe (gooi|kom|kan) ik .*uit.*)$/.test(t)) return { type: 'finish', p };
     if (/^(ja|ja klopt|klopt|dat klopt|goed|correct|akkoord|oké|oke|ok)$/.test(t)) return { type: 'yes' };
     if (/^(nee|neen)$/.test(t)) return { type: 'no' };

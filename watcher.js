@@ -50,12 +50,14 @@
         if (d.changed > .2) { this.busy = true; this.since = t; if (++this.odd > 12) this.on.moved?.('verschoven'); return; }
       }
       if (this.pull) { this.busy = true; this.since = t; if (++this.odd > 15) { this.pull = false; keep(); } return; }
-      if (this.seen >= 3) { keep(); return; }
-      if (!d.darts.length) { if (++this.odd > 6) keep(); else { this.busy = true; this.since = t; } return; }
+      if (this.seen >= 3) { keep(); if (d.darts.length && d.darts[0].conf >= .5 && d.changed < .05) this.on.fourth?.(d.darts[0]); return; }
+      if (!d.darts.length) { if (++this.odd > 6) { keep(); this.fromEmpty = Math.max(e, .004); this.seen++; this.darts.push({}); this.on.unclear?.(); } else { this.busy = true; this.since = t; } return; }
       const before = this.ref; keep(); this.fromEmpty = Math.max(e, .004); this.seen += d.darts.length; this.darts.push(...d.darts); this.pull = this.told = false;
       this.on.dart?.(d.darts, before, this.ref);
     }
   }
+  // De speler zegt dat het laatste geen pijl was: tel hem niet mee, en neem dit beeld als leeg bord als er niets anders in zit
+  Watcher.prototype.forget = function () { if (this.seen) { this.seen--; this.darts.pop(); } if (!this.seen) this.empty = this.ref; };
   // Welke pijlen zijn weg? Kijk langs elke pijl of het beeld weer op het lege bord lijkt
   Watcher.prototype.missing = function (f) {
     const E = this.empty, w = f.width, df = (A, B, x, y) => { x |= 0; y |= 0; if (x < 0 || y < 0 || x >= w || y >= f.height) return 0; const i = (y * w + x) * 4; return Math.max(...[0, 1, 2].map(c => Math.abs(A.data[i + c] - B.data[i + c]))); };
