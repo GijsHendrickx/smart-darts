@@ -1,11 +1,14 @@
 {
   const $ = i => document.getElementById(i), V = Vision, { Game, dart, name, short, val } = Darts, KEY = 'smartdarts1';
   const store = { get() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } }, set(o) { try { localStorage.setItem(KEY, JSON.stringify({ ...store.get(), ...o })); } catch {} } };
-  const saved = store.get();
+  const saved = store.get(), getal = (v, lo, hi, anders) => Number.isInteger(v) && v >= lo && v <= hi ? v : anders;
+  // Bewaarde gegevens kunnen van een oudere versie zijn of half weggeschreven: gebruik alleen wat klopt
+  function heel(g) { try { if (!Array.isArray(g.players) || !g.players.length || !Array.isArray(g.turns)) return null; for (const t of g.turns) if (!Array.isArray(t.darts) || !g.players[t.p]) return null; const x = new Game(g); return x.left.every(Number.isFinite) ? x : null; } catch { return null; } }
+  if (!Array.isArray(saved.names) || !saved.names.length || saved.names.length > 4 || saved.names.some(n => typeof n !== 'string')) delete saved.names;
   let game = null, demo = null, stream = null, timer = 0, cal = null, cand = null, lastTry = 0, marks = [], wacht = [], ask = null, speakOn = saved.speak !== false, uid = Date.now(), log = [], dl = null, aimT = 0;
 
   // ---------- startscherm ----------
-  let names = saved.names || ['Gijs', 'Speler 2'], start = saved.start || 501, fmt = { mode: 'first', legs: 3, sets: 1, ...saved.fmt };
+  let names = saved.names || ['Gijs', 'Speler 2'], start = getal(saved.start, 2, 1001, 501), fmt = { mode: ['first', 'best', 'free'].includes(saved.fmt?.mode) ? saved.fmt.mode : 'first', legs: getal(saved.fmt?.legs, 1, 11, 3), sets: getal(saved.fmt?.sets, 1, 7, 1) };
   function drawNames() {
     $('names').replaceChildren(...names.map((n, i) => { const d = document.createElement('div'), t = document.createElement('input'); t.value = n; t.maxLength = 14; t.setAttribute('aria-label', 'Naam speler ' + (i + 1)); t.oninput = () => { names[i] = t.value; store.set({ names }); }; d.append(t); if (names.length > 1) { const x = document.createElement('button'); x.type = 'button'; x.textContent = 'Weg'; x.onclick = () => { names.splice(i, 1); store.set({ names }); drawNames(); }; d.append(x); } return d; }));
     $('addName').hidden = names.length >= 4; drawFmt();
@@ -47,7 +50,7 @@
   const begin = mode => { const go = () => { game = fresh(); open(mode, true); }; store.get().noHelp ? go() : help(go, mode === 'demo'); };
   $('form').onsubmit = e => { e.preventDefault(); begin('cam'); };
   $('goDemo').onclick = () => begin('demo');
-  if (saved.game?.turns) {
+  if (saved.game && heel(saved.game)) {
     $('resume').hidden = false; $('resume').onclick = () => { game = new Game(saved.game); open(saved.mode || 'cam', true); };
     // toestemming voor de camera herlaadt de pagina: ga dan vanzelf terug naar het spel
     if (saved.mode === 'cam' && Date.now() - (saved.asked || 0) < 120000) { game = new Game(saved.game); open('cam', false); }
@@ -64,7 +67,7 @@
   const say = t => { $('msg').textContent = t; };
   function draw() {
     const t = game.open || game.turns[game.turns.length - 1], cur = game.open || game.winTurn, p = game.turnOf; $('fmt').textContent = game.format[0].toUpperCase() + game.format.slice(1);
-    $('who').replaceChildren(...game.players.map((n, i) => { const d = document.createElement('div'), b = document.createElement('b'); d.className = i === p ? 'on' : ''; b.textContent = n; d.append(b, Object.assign(document.createElement('span'), { textContent: `${game.left[i]} · gem. ${game.avg[i].toFixed(0)}` }), Object.assign(document.createElement('span'), { className: 'tally', textContent: (game.setsTo > 1 ? `Sets ${game.sets[i]} · ` : '') + `Legs ${game.legs[i]}` })); return d; }));
+    const veel = game.players.length > 2; $('who').classList.toggle('veel', veel); $('who').replaceChildren(...game.players.map((n, i) => { const d = document.createElement('div'), b = document.createElement('b'); d.className = i === p ? 'on' : ''; b.textContent = n; d.append(b, Object.assign(document.createElement('span'), { textContent: veel ? `${game.left[i]}` : `${game.left[i]} · gem. ${game.avg[i].toFixed(0)}` }), Object.assign(document.createElement('span'), { className: 'tally', textContent: (game.setsTo > 1 ? `${veel ? 'S' : 'Sets '}${game.sets[i]} · ` : '') + `${veel && game.setsTo > 1 ? 'L' : 'Legs '}${game.legs[i]}` })); return d; }));
     $('left').textContent = cur?.bust ? 'Bust' : cur?.win ? 'Uit!' : game.left[p]; $('left').className = cur?.bust ? 'bust' : cur?.win ? 'win' : '';
     const c = game.finish(p); $('out').replaceChildren(); if (c) { $('out').append('Uit met', ...c.map((d, i) => { const b = document.createElement('b'); b.textContent = short(d); if (!i) b.className = 'nu'; return b; })); $('out').setAttribute('aria-label', 'Uit met ' + c.map(name).join(', ')); } else $('out').removeAttribute('aria-label');
     if (game.winner != null && !game.question()) { const b = document.createElement('b'), r = document.createElement('button'); b.className = 'kampioen'; b.textContent = `${game.players[p]} wint!`; r.textContent = 'Revanche'; r.onclick = () => act({ type: 'rematch' }); $('out').append(b, r); }
@@ -79,18 +82,18 @@
   const summary = t => t.win ? `${game.players[t.p]} wint de ${{ leg: 'leg', set: 'set', match: 'wedstrijd' }[t.won]}! ${game.setsTo > 1 && t.won !== 'leg' ? 'Sets' : 'Legs'}: ${tally(t.tally)}.` : t.bust ? `${game.players[t.p]}, bust. Blijft ${t.after}.` : `${game.players[t.p]}, ${t.score}. Nog ${t.after}.`;
 
   // De vraag die de speler eerst moet beantwoorden. Zolang die openstaat gaat het spel niet naar de volgende beurt.
-  const TEL = ['eerste', 'tweede', 'derde', 'vierde'], sluitkop = () => game.open?.sluit ? game.players[game.open.p] + ': ' : '';
+  const TEL = ['eerste', 'tweede', 'derde', 'vierde'], sluitkop = t => t.done ? `${game.players[t.p]}, vorige beurt. ` : t.sluit ? game.players[t.p] + ': ' : '';
   function vraag() {
-    const q = game?.question(); if (!q) return null; const { t, i, d } = q, kop = sluitkop(), kies = k => () => pad(k);
+    const q = game?.question(); if (!q) return null; const { t, i, d } = q, kop = sluitkop(t), kies = k => () => pad(k, t.done ? t : null);
     if (q.k === 'vierde') return { text: kop + 'Ik zie vier pijlen. Welke telt niet mee?', speak: 'Ik zie vier pijlen. Welke telt niet mee?', opts: [...t.darts, t.extra].map((d, k) => [`${short(d)} (${k + 1}e)`, { type: 'remove', i: k }]) };
     if (q.k === 'mist') {
       const één = q.n === 1, k = t.darts.length, wat = k ? `Ik zag ${k === 1 ? 'maar 1 pijl' : 'maar 2 pijlen'}. ${één ? 'Wat was de derde?' : 'Wat waren de andere twee?'}` : 'Ik heb geen pijlen gezien. Wat is er gegooid?';
       return { text: kop + wat, speak: wat, opts: [['Invoeren', kies(k)], [één ? 'Telt 0' : 'Rest telt 0', { type: 'fill' }], ['Ik gooi nog', { type: 'reopen' }]] };
     }
-    if (d.soort === 'onbekend') return { text: `${kop}Pijl ${i + 1} kan ik niet lezen. Wat was het?`, speak: `De ${TEL[i]} pijl kan ik niet lezen. Wat was het?`, opts: [['Invoeren', kies(i)], ['Mis: 0', { type: 'fix', p: null, i, d: { n: 0, m: 0 } }], ['Geen pijl', { type: 'none' }]] };
+    if (d.soort === 'onbekend') return { text: `${kop}Pijl ${i + 1} kan ik niet lezen. Wat was het?`, speak: `${kop}De ${TEL[i]} pijl kan ik niet lezen. Wat was het?`, opts: [['Invoeren', kies(i)], ['Mis: 0', { type: 'fix', p: null, i, turn: t, d: { n: 0, m: 0 } }], ...(t.done ? [] : [['Geen pijl', { type: 'none' }]])] };
     if (d.soort === 'uit') return { text: `${kop}Pijl ${i + 1} (${name(d)}) zit niet meer in het bord. Telt die als 0?`, speak: `Pijl ${i + 1} is eruit gevallen. Telt die als nul?`, opts: [['Telt 0', { type: 'yes' }], [`Laat ${short(d)} staan`, { type: 'no' }]] };
     const of = [d, ...d.vraag].map(name).join(' of ');
-    return { text: `${kop}Pijl ${i + 1}: ${of}?`, speak: `${TEL[i]} pijl: ${of}?`, opts: [[short(d), { type: 'yes' }], ...d.vraag.map(a => [short(a), { type: 'fix', p: null, i, d: { n: a.n, m: a.m } }]), ['Anders', kies(i)]] };
+    return { text: `${kop}Pijl ${i + 1}: ${of}?`, speak: `${TEL[i]} pijl: ${of}?`, opts: [[short(d), { type: 'yes' }], ...d.vraag.map(a => [short(a), { type: 'fix', p: null, i, turn: t, d: { n: a.n, m: a.m } }]), ['Anders', kies(i)]] };
   }
   const vast = () => !!(game.open?.sluit && game.question());
   // Rond de beurt af als alles bekend is, en zeg wat er nu speelt: het antwoord, de uitslag en zo nodig de vraag
@@ -112,9 +115,11 @@
     const a = ask, q = game.question(), pre = heard ? `Verstaan: "${heard}". ` : '', luid = !!heard; ask = null;
     if (a && !q && c.type === 'yes') return act(a.yes, heard);
     const opnieuw = () => { const v = vraag(); draw(); say(pre + 'Ik wacht nog op je antwoord.'); speak(v.speak); };
-    if (c.type === 'yes') { if (!q) { draw(); say(''); return; } if (q.k !== 'twijfel' || q.d.soort === 'onbekend') return opnieuw(); if (q.d.soort === 'uit') return act({ type: 'fix', p: null, i: q.i, d: { n: 0, m: 0 } }, heard); game.confirm(q.i); return verder('Oké.', luid, pre); }
-    if (c.type === 'no') { if (q?.d?.soort === 'uit') { game.confirm(q.i); return verder('Oké, die blijft staan.', luid, pre); } draw(); say(a ? 'Oké, dan verandert er niets.' : 'Zeg erbij wat het wel was, bijvoorbeeld "nee, dubbel 16".'); return; }
-    if (c.type === 'none') { if (q?.d?.soort !== 'onbekend') { if (q?.k === 'mist') return act({ type: 'fill' }, heard); draw(); return; } game.remove(q.i); if (!game.open?.sluit) watcher.forget(); return verder('Oké, dat was geen pijl.', luid, pre); }
+    if (c.type === 'kanniet') { ask = a; draw(); const m = `${c.total} kan niet met drie pijlen.`; say(pre + m); speak(m); return; }
+    if (c.type === 'other') { if (q?.k === 'twijfel') { draw(); pad(q.i, q.t.done ? q.t : null); } else draw(); say(pre + 'Zeg of tik wat het wel was.'); return; }
+    if (c.type === 'yes') { if (!q) { draw(); say(''); return; } if (q.k !== 'twijfel' || q.d.soort === 'onbekend') return opnieuw(); if (q.d.soort === 'uit') return act({ type: 'fix', p: null, i: q.i, turn: q.t, d: { n: 0, m: 0 } }, heard); game.confirm(q.i, q.t); return verder('Oké.', luid, pre); }
+    if (c.type === 'no') { if (q?.d?.soort === 'uit') { game.confirm(q.i, q.t); return verder('Oké, die blijft staan.', luid, pre); } draw(); say(a ? 'Oké, dan verandert er niets.' : 'Zeg erbij wat het wel was, bijvoorbeeld "nee, dubbel 16".'); return; }
+    if (c.type === 'none') { if (q?.d?.soort !== 'onbekend') { if (q?.k === 'mist') return act({ type: 'fill' }, heard); draw(); return; } if (q.t.done) return act({ type: 'fix', p: null, i: q.i, turn: q.t, d: { n: 0, m: 0 } }, heard); game.remove(q.i); if (!game.open?.sluit) watcher.forget(); return verder('Oké, dat was geen pijl.', luid, pre); }
     if (c.type === 'remove') { if (q?.k !== 'vierde') return; const d = [...q.t.darts, q.t.extra][c.i]; game.remove(c.i); return verder(`${name(d)} telt niet mee.`, luid, pre); }
     if (c.type === 'fill') { if (q?.k !== 'mist') { draw(); if (q) opnieuw(); return; } game.fill(); return verder('Genoteerd.', luid, pre); }
     if (c.type === 'reopen') { if (!game.open?.sluit) { draw(); return; } game.reopen(); return verder('Oké, gooi maar verder.', luid, pre); }
@@ -124,7 +129,7 @@
     if (c.type === 'who') { const t = game.open; if (t && t.p === c.p) { draw(); say(`${game.players[c.p]} is al aan de beurt.`); return; } if (t && (t.darts.length || t.sluit)) { game.close(t.sluit || 'next', c.p); return verder('', luid, pre); } game.setTurn(c.p); return verder(game.players[c.p] + ' is aan de beurt.', luid, pre); }
     if (c.type === 'drop') { const d = game.drop(); return verder(d ? 'Pijl weggehaald, gooi maar opnieuw.' : 'Er is geen pijl om weg te halen.', luid, pre); }
     if (c.type === 'next') { if (game.winner != null && !q) { draw(); say(pre + summary(game.winTurn)); return; } if (vast()) return opnieuw(); game.close('next'); return verder('', luid, pre); }
-    if (c.type === 'status') { const s = (c.p != null ? [c.p] : game.players.map((_, i) => i)).map(i => `${game.players[i]} ${game.left[i]}`).join(', ') + (game.setsTo > 1 ? `. Sets: ${tally(game.sets)}` : '') + `. Legs: ${tally(game.legs)}.`; draw(); say(s); speak(s); return; }
+    if (c.type === 'status') { const s = (c.p == null && game.winner == null ? `${game.players[game.turnOf]} is aan de beurt. ` : '') + (c.p != null ? [c.p] : game.players.map((_, i) => i)).map(i => `${game.players[i]} ${game.left[i]}`).join(', ') + (game.setsTo > 1 ? `. Sets: ${tally(game.sets)}` : '') + `. Legs: ${tally(game.legs)}.`; draw(); say(s); speak(s); return; }
     if (c.type === 'finish') { const p = c.p ?? game.turnOf, f = game.finish(p), m = f ? `${game.players[p]}, uit met ${f.map(name).join(', ')}` : `${game.players[p]} kan deze beurt niet uit. Nog ${game.left[p]}.`; draw(); say(m); speak(m); return; }
     if (c.type === 'add') { if (q && game.full(game.open)) return opnieuw(); game.add({ ...c.d, src: 'stem', id: ++uid }); return verder(name(c.d) === 'mis' ? 'Mis genoteerd.' : `Toegevoegd: ${name(c.d)}.`, luid, pre); }
     const r = c.type === 'total' ? game.fix({ p: c.p, total: c.total }) : c.type === 'turn' ? game.fix({ p: c.p, list: c.list }) : c.type === 'move' ? game.move(c.p) : game.fix(c);
@@ -134,27 +139,31 @@
   }
   // Staat er een vraag open, dan is een los antwoord ("triple 20", "mis") het antwoord op die vraag
   function answer(c, text) {
-    const q = game.question(); if (!q || c.p != null) return c; const laatste = /laatste|vorige/i.test(text), nee = /^\s*nee/i.test(text);
+    const q = game.question(); if (c.type === 'mult') { const o = q?.k === 'twijfel' && q.d.soort !== 'onbekend' ? [q.d, ...q.d.vraag].filter(x => val(x) && x.m === c.m) : []; return o.length === 1 ? { type: 'fix', p: null, i: q.i, turn: q.t, d: { n: o[0].n, m: o[0].m } } : { type: 'other' }; }
+    if (ask && !q && c.type === 'fix' && c.i === 'last' && c.p == null && !/laatste|vorige|^\s*nee/i.test(text)) return { type: 'add', d: c.d }; // "was het een bouncer?" - "triple 20"
+    if (!q || c.p != null) return c; const laatste = /laatste|vorige/i.test(text), nee = /^\s*nee/i.test(text);
     if (q.k === 'vierde') return c.type === 'fix' && !val(c.d) ? { type: 'remove', i: c.i === 'last' ? 3 : c.i } : c;
     if (q.k === 'mist') return c.type === 'fix' && c.i === 'last' && !laatste && !nee ? { type: 'add', d: c.d } : c;
-    if (c.type === 'fill' && q.d.soort === 'onbekend') return { type: /pijl/i.test(text) ? 'none' : 'fix', p: null, i: q.i, d: { n: 0, m: 0 } };
-    if (c.type === 'fix' && c.i === 'last' && !laatste) return { ...c, i: q.i };
-    return c.type === 'add' && !val(c.d) && !/bouncer/i.test(text) ? { type: 'fix', p: null, i: q.i, d: c.d } : c;
+    if (c.type === 'fill' && q.d.soort === 'onbekend') return { type: /pijl/i.test(text) ? 'none' : 'fix', p: null, i: q.i, turn: q.t, d: { n: 0, m: 0 } };
+    if (c.type === 'fix' && c.i === 'last' && !laatste) return { ...c, i: q.i, turn: q.t };
+    return c.type === 'add' && !val(c.d) && !/bouncer/i.test(text) ? { type: 'fix', p: null, i: q.i, turn: q.t, d: c.d } : c;
   }
   function hear(text) { if ($('help').open) return false; /* wie de voorbeeldzinnen hardop leest, verandert de stand niet */ const c = (Array.isArray(text) ? text : [text]).map(x => [Voice.parse(x, game.players, !!game.question() || !!ask), x]).find(x => x[0]); if (c) act(answer(...c), c[1]); else say(`Verstaan: "${[].concat(text)[0]}"`); return !!c; }
 
   // De beurt is nog niet rond: onthoud wat er nu gebeurt en speel het af zodra de vraag beantwoord is
   function later(fn) { wacht.push(fn); const v = vraag(); draw(); say('Ik onthoud wat er nu gegooid wordt. Eerst nog een antwoord.'); speak(v.speak); }
   const TWIJFEL = .6, opties = d => d.alts.filter(a => a.d <= 5 && !V.same(a, d)).slice(0, 2).map(a => ({ n: a.n, m: a.m }));
+  // gegooid na bust of uit: telt niet, tenzij blijkt dat die uitslag niet klopte
+  function over(t, d) { t.over = t.over || []; if (t.total == null && t.darts.length + t.over.length < 3) t.over.push({ n: d.n, m: d.m, id: d.id, src: 'camera', ...(d.soort ? { soort: d.soort, vraag: [] } : d.conf < TWIJFEL && { soort: 'twijfel', vraag: opties(d) }) }); }
   function pijlen(list, seen, echt) {
     let m = '';
     for (let k = 0; k < list.length; k++) {
       const d = list[k], t = game.open; ask = null;
-      if (game.winner != null && !game.question()) { say('De wedstrijd is klaar. Kies revanche of een nieuw spel.'); return; }
+      if (game.winner != null && !game.question()) { over(game.winTurn, d); say('De wedstrijd is klaar. Kies revanche of een nieuw spel.'); return; }
       if (t?.sluit === 'takeout') { if (vast()) return later(() => pijlen(list.slice(k), seen, echt)); } else if (t?.sluit) game.reopen();
       if (game.full(t)) {
         if (seen > list.length) { // meer pijlen in het bord dan er in een beurt passen
-          if (t.steps.length === 3 && t.total == null) { if (!t.extra) game.extra({ n: d.n, m: d.m, id: d.id, src: 'camera', ...(d.conf < TWIJFEL && { soort: 'twijfel', vraag: opties(d) }) }); m = ''; } else m = 'Deze pijl telt niet mee, de beurt was al klaar.';
+          if (t.steps.length === 3 && t.total == null) { if (!t.extra) game.extra({ n: d.n, m: d.m, id: d.id, src: 'camera', ...(d.conf < TWIJFEL && { soort: 'twijfel', vraag: opties(d) }) }); m = ''; } else { over(t, d); m = 'Deze pijl telt niet mee, de beurt was al klaar.'; }
           break;
         }
         if (game.question()) { t.sluit = 'takeout'; return later(() => pijlen(list.slice(k), seen, echt)); }
@@ -196,8 +205,8 @@
       stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } });
       vid.srcObject = stream; await vid.play(); $('cover').hidden = true; stream.getVideoTracks()[0].onended = () => { stream = null; cover('De camera is gestopt. De stand is bewaard.', 'Zet de camera weer aan', () => { prime(); camera(true); }); }; seek(again === true); loop();
     } catch (e) {
-      const geen = e?.name === 'NotFoundError';
-      cover(geen ? 'Ik vind geen camera op dit apparaat.' : 'De camera mag hier niet aan. In de Claude-app werkt de camera niet: open deze pagina in Safari en geef daar toestemming.', 'Probeer opnieuw', () => camera(again), 'Gebruik het proefbord', () => { store.set({ mode: 'demo' }); open('demo', false); });
+      const geen = e?.name === 'NotFoundError', bezet = e?.name === 'NotReadableError' || e?.name === 'AbortError';
+      cover(geen ? 'Ik vind geen camera op dit apparaat.' : bezet ? 'De camera is in gebruik door een andere app. Sluit die app en probeer het opnieuw.' : 'De camera mag hier niet aan. In de Claude-app werkt de camera niet: open deze pagina in Safari en geef daar toestemming.', 'Probeer opnieuw', () => camera(again), 'Gebruik het proefbord', () => { store.set({ mode: 'demo' }); open('demo', false); });
     }
   }
   const src = () => demo ? demo.canvas : vid, dim = () => demo ? [demo.w, demo.h] : [vid.videoWidth, vid.videoHeight];
@@ -205,7 +214,7 @@
   let keepSeen = 0;
   function seek(moved) { cal = cand = null; watcher.reset(); marks = []; keepSeen = moved ? game.open?.darts.length || 0 : 0; aimT = Date.now(); $('hint').textContent = 'Ik zoek het dartbord'; }
   const far = (a, b) => Math.max(...V.CTRL.map(c => { const p = V.ap(a, ...c), q = V.ap(b, ...c); return Math.hypot(p[0] - q[0], p[1] - q[1]); }));
-  function lock(H, f) { cal = { H }; cal.pose = V.pose(H, f.width, f.height); watcher.begin(cal, f, keepSeen); log.push({ id: ++uid, soort: 'leeg bord', H, beeld: shot(f) }); const b = V.bbox(H, f.width, f.height, 170), small = b.h / f.height < .38; $('hint').textContent = ''; say(small ? 'Bord gevonden, maar klein in beeld. Zet je telefoon dichterbij voor een betere telling.' : cal.pose.angle < 20 ? 'Bord gevonden, maar je staat er bijna recht voor. Zet de telefoon schuiner naast het bord, dan ziet hij de punt van de pijl beter.' : cal.pose.angle > 58 ? 'Bord gevonden, maar van erg opzij. Iets meer naar voren telt beter.' : 'Bord gevonden. Gooien maar!'); }
+  function lock(H, f) { cal = { H }; cal.pose = V.pose(H, f.width, f.height); watcher.begin(cal, f, keepSeen); log.push({ id: ++uid, soort: 'leeg bord', H, beeld: shot(f) }); const b = V.bbox(H, f.width, f.height, 170), small = b.h / f.height < .38; $('hint').textContent = ''; say(small ? 'Bord gevonden, maar klein in beeld. Zet je telefoon dichterbij voor een betere telling.' : cal.pose.angle < 20 ? 'Bord gevonden, maar je staat er bijna recht voor. Zo moet ik bij veel pijlen vragen wat het was. Zet de telefoon schuin naast het bord.' : cal.pose.angle > 58 ? 'Bord gevonden, maar van erg opzij. Iets meer naar voren telt beter.' : 'Bord gevonden. Gooien maar!'); }
   function loop() { clearInterval(timer); timer = setInterval(step, 100); }
   function step() {
     if ((!demo && (!stream || vid.readyState < 2)) || document.hidden || !dim()[0]) return;
@@ -257,14 +266,15 @@
   $('mic').onclick = () => mic(!micOn); $('say').onsubmit = e => { e.preventDefault(); const t = $('sayText').value.trim(); if (t) { hear(t); $('sayText').value = ''; } };
 
   // ---------- knoppen ----------
-  let slot = 0, mult = 1; const padM = () => [...$('mult').children].forEach(b => b.classList.toggle('on', +b.dataset.v === mult));
-  $('nums').append(...[...Array(20)].map((_, i) => i + 1).concat([25, 50, 0]).map(n => { const b = document.createElement('button'); b.textContent = n === 50 ? 'Bull' : n || 'Mis'; b.onclick = () => { const d = n === 50 ? dart(25, 2) : n === 25 ? dart(25, 1) : n ? dart(n, mult) : dart(0, 0); $('pad').close(); if (!game.open || slot >= game.open.darts.length) act({ type: 'add', d }); else act({ type: 'fix', p: null, i: slot, d }); }; return b; }));
-  function pad(i) { slot = Math.min(i, game.open?.darts.length || 0); mult = 1; padM(); $('padTitle').textContent = game.open && i < game.open.darts.length ? `Pijl ${i + 1} verbeteren` : 'Pijl invoeren'; $('pad').showModal(); }
+  let slot = 0, mult = 1, oud = null; const padM = () => [...$('mult').children].forEach(b => b.classList.toggle('on', +b.dataset.v === mult));
+  $('nums').append(...[...Array(20)].map((_, i) => i + 1).concat([25, 50, 0]).map(n => { const b = document.createElement('button'); b.textContent = n === 50 ? 'Bull' : n || 'Mis'; b.onclick = () => { const d = n === 50 ? dart(25, 2) : n === 25 ? dart(25, 1) : n ? dart(n, mult) : dart(0, 0); $('pad').close(); if (oud) act({ type: 'fix', p: null, i: slot, turn: oud, d }); else if (!game.open || slot >= game.open.darts.length) act({ type: 'add', d }); else act({ type: 'fix', p: null, i: slot, d }); }; return b; }));
+  function pad(i, t = null) { oud = t; slot = t ? i : Math.min(i, game.open?.darts.length || 0); mult = 1; padM(); $('padTitle').textContent = t || game.open && i < game.open.darts.length ? `Pijl ${i + 1} verbeteren` : 'Pijl invoeren'; $('pad').showModal(); }
   $('mult').onclick = e => { if (e.target.dataset.v) { mult = +e.target.dataset.v; padM(); } }; $('padX').onclick = () => $('pad').close(); $('moreX').onclick = () => $('more').close();
   $('undo').onclick = () => act({ type: 'undo' }); $('next').onclick = () => act({ type: 'next' }); $('menu').onclick = () => $('more').showModal();
   $('mAim').onclick = () => { $('more').close(); seek(); }; $('mTurn').onclick = () => { if (cal) { cal.H = V.rotate(cal.H, 2).map((v, _, a) => v / a[8]); delete cal.Hi; } };
   const sp = () => { $('mSpeak').textContent = speakOn ? 'Score voorlezen: aan' : 'Score voorlezen: uit'; }; sp(); $('mSpeak').onclick = () => { speakOn = !speakOn; store.set({ speak: speakOn }); sp(); };
-  $('mNew').onclick = () => { clearInterval(timer); stream?.getTracks().forEach(t => { t.onended = null; t.stop(); }); stream = null; mic(false); if (!SR) $('say').hidden = true; try { localStorage.setItem(KEY, JSON.stringify({ ...store.get(), game: null, asked: 0 })); } catch {} $('more').close(); $('play').hidden = true; $('setup').hidden = false; $('resume').hidden = true; wacht = []; ask = null; };
+  let zeker = 0; $('menu').addEventListener('click', () => { zeker = 0; $('mNew').textContent = 'Nieuw spel'; });
+  $('mNew').onclick = () => { if (game.turns.length && game.winner == null && !zeker) { zeker = 1; $('mNew').textContent = 'Zeker weten? Dit spel wordt gewist'; return; } clearInterval(timer); stream?.getTracks().forEach(t => { t.onended = null; t.stop(); }); stream = null; mic(false); if (!SR) $('say').hidden = true; try { localStorage.setItem(KEY, JSON.stringify({ ...store.get(), game: null, asked: 0 })); } catch {} $('more').close(); $('play').hidden = true; $('setup').hidden = false; $('resume').hidden = true; wacht = []; ask = null; };
   if (!window.claude) { $('mSave').hidden = false; dl = { save: async ({ filename, data }) => { const f = new File([data], filename, { type: 'application/json' }); if (navigator.canShare?.({ files: [f] })) return navigator.share({ files: [f] }); const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = filename; a.click(); } }; navigator.serviceWorker?.register('sw.js').catch(() => {}); }
   window.claude?.use?.('downloads').then(d => { if (d) { dl = d; $('mSave').hidden = false; } }).catch(() => {});
   $('mSave').onclick = async () => { const all = new Map(game.turns.flatMap(t => t.darts).map(d => [d.id, d])); const out = log.map(l => ({ ...l, uiteindelijk: all.has(l.id) ? short(all.get(l.id)) : undefined })); $('more').close(); if (!out.length) return say('Er zijn nog geen beelden.'); try { await dl.save({ filename: 'smart-darts-testbeelden.json', data: JSON.stringify(out) }); say('Testbeelden bewaard.'); } catch { say('Bewaren is niet gelukt.'); } };

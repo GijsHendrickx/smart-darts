@@ -3,6 +3,11 @@
 (function (G) {
   'use strict';
   const V = G.Vision, STIL = 350, copy = f => ({ data: new Uint8ClampedArray(f.data), width: f.width, height: f.height });
+  // Lichtband van een flikkerende (led)lamp: lage strook over bijna de hele breedte. Een pijl of hand ziet er nooit zo uit.
+  const strook = (a, b) => {
+    const X = new Uint16Array(160), Y = new Uint16Array(160); let n = 0; for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 16) { X[i % 160]++; Y[i / 160 | 0]++; n++; }
+    const breed = H => { let c = 0, lo = -1, hi = 0; for (let i = 0; i < 160; i++) { c += H[i]; if (lo < 0 && c > n * .06) lo = i; if (c <= n * .94) hi = i; } return hi - lo; }; return breed(X) > 60 && breed(Y) < 24;
+  };
   class Watcher {
     constructor(on) { this.on = on; this.reset(); }
     reset() { this.cal = null; this.empty = this.ref = null; this.seen = 0; this.state = 'zoeken'; }
@@ -12,8 +17,8 @@
     tick(t, small, getFull) { // small: 160x160 grijswaarden van het bordkader
       if (!this.cal) return;
       if (!this.prev) { this.prev = small; this.refSmall = small; this.since = t; this.check = t; return; }
-      const m = V.motion(small, this.prev); this.prev = small;
-      if (m > .0035) { if (this.t0 == null) { this.t0 = t; this.peak = 0; } this.peak = Math.max(this.peak, m); this.busy = true; this.since = t; if (this.state !== 'beweging') { this.state = 'beweging'; this.on.state?.(this.state); } return; }
+      const m = V.motion(small, this.prev), oud = this.prev; this.prev = small;
+      if (m > .0035) { if (this.t0 == null) { this.t0 = t; this.peak = 0; this.echt = false; } if (!this.echt && !strook(small, oud)) this.echt = true; this.peak = Math.max(this.peak, m); this.busy = true; this.since = t; if (this.state !== 'beweging') { this.state = 'beweging'; this.on.state?.(this.state); } return; }
       if (t - this.since < STIL) return;
       // ook zonder gemeten beweging af en toe controleren
       if (!this.busy && (t - this.check < 1500 || V.motion(small, this.refSmall, 13) < .002)) { if (this.state !== 'klaar') { this.state = 'klaar'; this.on.state?.(this.state); } return; }
@@ -26,7 +31,7 @@
       const d = V.detect(this.ref, frame, this.cal, Math.max(1, 3 - this.seen));
       if (d.changed < .0025) {
         // korte, kleine beweging en toch niets veranderd: waarschijnlijk een bouncer of een pijl naast het bord
-        if (this.dur >= 0 && this.dur < 900 && this.peak < .16 && this.seen < 3 && !this.pull) this.on.bounce?.(); this.odd = 0; this.refSmall = small; if (!this.seen) { this.empty = this.ref = copy(frame); } return; }
+        if (this.echt && this.dur >= 0 && this.dur < 900 && this.peak < .16 && this.seen < 3 && !this.pull) this.on.bounce?.(); this.odd = 0; this.refSmall = small; if (!this.seen) { this.empty = this.ref = copy(frame); } return; }
       if (this.vuil) { // na verschuiven zaten er nog pijlen in: het lege bord is onbekend
         if (this.seen >= 3 && d.changed < .2) { this.vuil = false; keep(); this.empty = this.ref; this.seen = 0; return this.on.takeout?.(); }
         if (d.changed < .05 && d.darts.length) { keep(); this.seen++; return this.on.dart?.(d.darts.slice(0, 1), null, this.ref); }
@@ -44,7 +49,7 @@
         return;
       }
       if (d.changed > .05) { // te veel veranderd voor één pijl: staat er iemand voor, of verschoof de camera?
-        const S = V.sampler(frame), q = V.fitQuality(S, this.cal.H), r = V.refine(S, this.cal.H, 3, .3);
+        const S = V.sampler(frame, this.cal.wb), q = V.fitQuality(S, this.cal.H), r = V.refine(S, this.cal.H, 3, .3);
         const shift = Math.max(...V.CTRL.map(c => { const a = V.ap(this.cal.H, ...c), b = V.ap(r.H, ...c); return Math.hypot(a[0] - b[0], a[1] - b[1]); }));
         if ((shift > 1.5 && r.q > q + .02 && r.q > .6) || q < .35) { if (++this.odd > (q < .35 ? 8 : 1)) return this.on.moved?.('verschoven'); this.busy = true; this.since = t; return; }
         if (d.changed > .2) { this.busy = true; this.since = t; if (++this.odd > 12) this.on.moved?.('verschoven'); return; }

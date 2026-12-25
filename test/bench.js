@@ -1,8 +1,9 @@
 const L=require('./lib.js'),S=require('./sim.js'),V=Vision;
 const N=+process.argv[2]||12,show=process.argv[3];
 Object.assign(V.OPT,JSON.parse(process.env.O||'{}'));const tot={};let dump=0;
+const DEEL=process.env.DEEL?process.env.DEEL.split('/').map(Number):[0,1];let bi=0; // DEEL=0/4: een kwart, om naast elkaar te draaien
 for(const [n,W] of (process.env.SET==='B'?[['cam1_0',0],['cam2_0',0],['cam3_0',0],['IMG_7288',0]]:[['cam1_0',0],['cam2_0',0],['cam3_0',0],['IMG_7288',0],['IMG_7290',0],['withoutDarts',0],['cam1_0',800],['cam3_0',800],['IMG_7293',800]])){
- let I=L.load(n);if(W)I=V.shrink(I,W).img;const cal=V.calibrate(I);cal.pose=V.pose(cal.H,I.width,I.height);
+ if(bi++%DEEL[1]!==DEEL[0])continue;let I=L.load(n);if(W)I=V.shrink(I,W).img;const cal=V.calibrate(I);cal.pose=V.pose(cal.H,I.width,I.height);
  S.seed(n.length*77+W+5);const st={n:0,ok:0,sure:0,sureok:0,altok:0,none:0,err:[]};
  for(let t=0;t<N;t++){const sty=S.style(),lig=[S.gauss()*.5,-.3+S.gauss()*.35,.2+S.rnd()*.35];let scene=L.copy(I),A=S.sensor(scene,3,1);
   for(let k=0;k<3;k++){const [x,y]=S.throwAt(),[a,b]=S.pose3();S.dart(scene,cal.pose,x,y,a,b,sty,lig);const B=S.sensor(scene,3,.97+S.rnd()*.06),r=V.detect(A,B,cal,1),d=r.darts[0],tr=V.score(x,y);
