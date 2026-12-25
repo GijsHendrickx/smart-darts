@@ -50,4 +50,7 @@ g = new Game({ players: P }); g.add(dart(20, 1)); g.fix({ i: 2, d: dart(19, 3) }
 g = new Game({ players: P }); g.close('next'); eq(g.question().n, 3); g.fill(); eq(g.question(), null); eq(g.open.darts.length, 3); g = new Game({ players: P }); g.add(dart(1, 1)); g.close('takeout'); g.fix({ total: 60 }); eq(g.question(), null);
 for (const [t, k] of [['niets meer', 'fill'], ['de rest was mis', 'fill'], ['ik gooi nog', 'reopen'], ['geen pijl', 'fill'], ['was geen pijl', 'none']]) eq(Voice.parse(t, P)?.type, k, t);
 eq(Voice.parse('wat moet ik gooien', P), { type: 'finish', p: null });
+// Elke voorbeeldzin uit de uitleg moet echt werken
+for (const [t, k, i, d] of [['Nee, de laatste pijl was dubbel 16', 'fix', 'last', [16, 2]], ['De eerste was triple 19', 'fix', 0, [19, 3]], [P[0] + ' gooide 60', 'total'], [P[0] + ' is aan de beurt', 'who'], ['Herstel', 'undo'], ['Ik gooi nog', 'reopen'], ['Bouncer', 'add']]) { const c = Voice.parse(t, P); eq(c?.type, k, t); if (d) eq([c.i, c.d.n, c.d.m], [i, ...d], t); }
+eq(Voice.parse('triple 20', P, true).d, { n: 20, m: 3 }); eq(Voice.parse('mis', P, true)?.d, { n: 0, m: 0 });
 console.log(n + ' controles geslaagd', [170, 121, 100, 81, 61, 40].map(r => r + ': ' + checkout(r).map(Darts.short).join(' ')).join(' | '));

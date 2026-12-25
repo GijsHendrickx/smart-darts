@@ -18,6 +18,7 @@
       <p id="fmtInfo" aria-live="polite"></p></fieldset>
     <button class="go" id="goCam">Start met camera</button>
     <button type="button" class="line" id="goDemo">Probeer zonder dartbord</button>
+    <button type="button" class="line" id="sHelp">Hoe werkt het?</button>
     <button type="button" class="line" id="resume" hidden>Verder met het vorige spel</button>
   </form>
 </main>
@@ -41,8 +42,26 @@
     <nav><button id="mic">Stem aan</button><button id="undo">Herstel</button><button id="next">Volgende</button><button id="menu">Meer</button></nav>
   </section>
 </main>
+<dialog id="help" aria-labelledby="hTitle">
+  <section><h2>Zet je telefoon klaar</h2>
+    <svg viewBox="0 0 320 170" role="img" aria-label="Van boven gezien: de telefoon staat schuin naast het bord, buiten de baan van de pijlen"><path d="M20 22H300" class="muur"/><path d="M128 24h64v9h-64z" class="bord"/><path d="M58 112 126 36 194 36z" class="zicht"/><path d="M160 134V46M154 56l6-12 6 12" class="baan"/><path d="M120 146h80" class="lijn"/><rect x="44" y="102" width="26" height="9" rx="3" transform="rotate(-38 57 107)" class="tel"/><text x="160" y="14">Dartbord</text><text x="57" y="138">Telefoon</text><text x="160" y="163">Werplijn</text></svg>
+    <ul><li>Zet hem op een statief, <b>schuin naast het bord</b> en buiten de baan van de pijlen.</li><li>Zorg dat het <b>hele bord</b> in beeld is, met genoeg licht. Dan vindt hij het bord vanzelf.</li><li>Haal alle pijlen uit het bord en laat de telefoon daarna staan.</li><li class="cam">Vraagt je telefoon om de camera en de microfoon? Kies <b>Sta toe</b>.</li></ul></section>
+  <section><h2>Gooi zoals je altijd doet</h2>
+    <ol><li><b>Gooi je drie pijlen.</b> Wacht na elke pijl even tot je de score hoort of ziet.</li><li><b>Haal ze uit het bord.</b> De volgende speler is dan vanzelf aan de beurt.</li><li><b>Kun je uitgooien?</b> Dan staat de beste route in beeld. De rode is je volgende pijl.</li></ol>
+    <p>Je hoeft de telefoon tijdens het spel dus niet aan te raken.</p></section>
+  <section><h2>Klopt een score niet?</h2>
+    <p class="stem">Zeg het hardop. Dat werkt zolang er onderin <b>Luistert</b> staat.</p><p class="typ">Deze browser verstaat geen spraak. Tik onderin op <b>Typen</b> en typ wat je zou zeggen.</p>
+    <dl><div><dt>Laatste pijl fout</dt><dd>"Nee, de laatste pijl was dubbel 16"</dd></div><div><dt>Een eerdere pijl fout</dt><dd>"De eerste was triple 19"</dd></div><div><dt>Totaal van een beurt fout</dt><dd>"<span class="naam"></span> gooide 60"</dd></div><div><dt>Verkeerde speler</dt><dd>"<span class="naam"></span> is aan de beurt"</dd></div><div><dt>Laatste stap terug</dt><dd>"Herstel"</dd></div></dl>
+    <p>Liever met je vingers? <b>Tik op het vakje van de pijl</b> en kies de juiste score.</p></section>
+  <section><h2>Soms vraagt hij iets</h2>
+    <p>Ziet hij een pijl niet goed, dan verschijnt er een <b class="geel">gele vraag</b>. Het spel wacht tot je antwoordt.</p>
+    <dl><div><dt>"20 of triple 20?"</dt><dd>Zeg wat het was: "triple 20"</dd></div><div><dt>"Wat was de derde?"</dt><dd>Noem de pijl, of zeg "mis"</dd></div><div><dt>Je moet zelf nog gooien</dt><dd>"Ik gooi nog"</dd></div><div><dt>Pijl stuitert terug</dt><dd>"Bouncer", die telt 0</dd></div></dl>
+    <p>Je kunt ook op een geel antwoord tikken. Deze uitleg vind je terug onder <b>Meer</b>.</p></section>
+  <label class="check" id="hSkip"><input type="checkbox" id="hNooit"> Niet meer tonen bij een nieuw spel</label>
+  <div class="hnav"><button id="hBack" class="line">Terug</button><span id="hNr"></span><button id="hNext" class="go">Volgende</button></div><button id="hX" class="tekst"></button></dialog>
 <dialog id="pad"><h2 id="padTitle"></h2><div class="pick" id="mult"><button data-v="1">Enkel</button><button data-v="2">Dubbel</button><button data-v="3">Triple</button></div><div id="nums"></div><button class="line" id="padX">Sluiten</button></dialog>
 <dialog id="more"><h2>Meer</h2>
+  <button class="line" id="mHelp">Hoe werkt het?</button>
   <button class="line" id="mAim">Bord opnieuw zoeken</button><button class="line" id="mTurn">Bord draaien (20 staat verkeerd)</button><button class="line" id="mSpeak"></button>
   <button class="line" id="mSave" hidden>Bewaar testbeelden</button><button class="line" id="mNew">Nieuw spel</button>
   <p>Zeg bijvoorbeeld: "nee, de laatste pijl was dubbel 16", "eerste was triple 19", "Gijs gooide 60", "bouncer", "Gijs is aan de beurt", "overgooien", "herstel", "volgende", "stand", "revanche" of "wat moet ik gooien".</p>

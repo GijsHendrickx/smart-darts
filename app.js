@@ -29,8 +29,24 @@
   $('dbl').checked = saved.dbl !== false; $('dbl').onchange = () => store.set({ dbl: $('dbl').checked });
   drawNames(); drawStart();
   const fresh = () => new Game(setup());
-  $('form').onsubmit = e => { e.preventDefault(); game = fresh(); open('cam', true); };
-  $('goDemo').onclick = () => { game = fresh(); open('demo', true); };
+  // Uitleg: bij elk nieuw spel, tot iemand aanvinkt dat het niet meer hoeft. De laatste tik start het spel, want camera en geluid mogen alleen aan na een tik.
+  const pages = [...$('help').querySelectorAll('section')]; let page = 0, starten = null;
+  function drawHelp() {
+    pages.forEach((s, i) => { s.hidden = i !== page; if (i === page) s.querySelector('h2').id = 'hTitle'; else s.querySelector('h2').removeAttribute('id'); });
+    const eind = page === pages.length - 1; $('hBack').style.visibility = page ? '' : 'hidden'; $('hNr').textContent = `${page + 1} van ${pages.length}`; $('hNext').textContent = !eind ? 'Volgende' : starten ? 'Start het spel' : 'Sluiten';
+    $('hSkip').hidden = !eind || !starten; $('hX').hidden = eind; $('hX').textContent = starten ? 'Overslaan en starten' : 'Sluiten'; $('help').scrollTop = 0;
+  }
+  function help(fn, demo) {
+    starten = fn || null; page = 0; $('hNooit').checked = !!store.get().noHelp; const naam = game && !fn ? game.players[0] : setup().players[0];
+    $('help').querySelectorAll('.naam').forEach(e => { e.textContent = naam; }); $('help').querySelector('.stem').hidden = !SR; $('help').querySelector('.typ').hidden = !!SR; $('help').querySelector('.cam').hidden = !!demo;
+    drawHelp(); $('help').showModal();
+  }
+  const klaar = () => { const f = starten; starten = null; if (f) store.set({ noHelp: $('hNooit').checked }); $('help').close(); f?.(); };
+  $('hNext').onclick = () => { if (page < pages.length - 1) { page++; drawHelp(); } else klaar(); }; $('hBack').onclick = () => { page--; drawHelp(); }; $('hX').onclick = klaar;
+  $('sHelp').onclick = () => help(); $('mHelp').onclick = () => { $('more').close(); help(); };
+  const begin = mode => { const go = () => { game = fresh(); open(mode, true); }; store.get().noHelp ? go() : help(go, mode === 'demo'); };
+  $('form').onsubmit = e => { e.preventDefault(); begin('cam'); };
+  $('goDemo').onclick = () => begin('demo');
   if (saved.game?.turns) {
     $('resume').hidden = false; $('resume').onclick = () => { game = new Game(saved.game); open(saved.mode || 'cam', true); };
     // toestemming voor de camera herlaadt de pagina: ga dan vanzelf terug naar het spel
@@ -125,7 +141,7 @@
     if (c.type === 'fix' && c.i === 'last' && !laatste) return { ...c, i: q.i };
     return c.type === 'add' && !val(c.d) && !/bouncer/i.test(text) ? { type: 'fix', p: null, i: q.i, d: c.d } : c;
   }
-  function hear(text) { const c = (Array.isArray(text) ? text : [text]).map(x => [Voice.parse(x, game.players, !!game.question() || !!ask), x]).find(x => x[0]); if (c) act(answer(...c), c[1]); else say(`Verstaan: "${[].concat(text)[0]}"`); return !!c; }
+  function hear(text) { if ($('help').open) return false; /* wie de voorbeeldzinnen hardop leest, verandert de stand niet */ const c = (Array.isArray(text) ? text : [text]).map(x => [Voice.parse(x, game.players, !!game.question() || !!ask), x]).find(x => x[0]); if (c) act(answer(...c), c[1]); else say(`Verstaan: "${[].concat(text)[0]}"`); return !!c; }
 
   // De beurt is nog niet rond: onthoud wat er nu gebeurt en speel het af zodra de vraag beantwoord is
   function later(fn) { wacht.push(fn); const v = vraag(); draw(); say('Ik onthoud wat er nu gegooid wordt. Eerst nog een antwoord.'); speak(v.speak); }
