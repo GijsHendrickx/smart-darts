@@ -4,7 +4,7 @@
   'use strict';
   const NUM = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
   const R = { bull: 6.35, outer: 15.9, t0: 99, t1: 107, d0: 162, d1: 170 };
-  const { hypot, atan2, sin, cos, PI, max, min, abs, round, floor, sqrt } = Math;
+  const { hypot, atan2, sin, cos, PI, max, min, abs, round, floor, ceil, sqrt } = Math;
 
   // ---------- 3x3-matrices ----------
   const mul = (a, b) => { const r = []; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) r.push(a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j]); return r; };
@@ -40,7 +40,7 @@
     const m = r >= R.d0 ? 2 : r >= R.t0 && r <= R.t1 ? 3 : 1;
     return { n, m, s: n * m };
   }
-  const OPT = { lo: .42, sp: .16, sh: .15, side: .4, low: .6, gap: 22, lmin: 1.3, lmax: 1.75, kort: 1, ext: 0, eo: 1.5, eg: 6, em: 0, free: 45, up: 40 };
+  const OPT = { lo: .42, sp: .16, sh: .15, side: .4, low: .6, gap: 22, lmin: 1.3, lmax: 1.75, kort: 1, ext: 0, eo: 1.5, eg: 6, em: 0, free: 45, up: 40, tol: 1, reg: 3, rest: .001, recht: 12, dicht: .6, ruis: .4 };
   const same = (a, b) => a.n === b.n && a.m === b.m;
   // Welke andere vakken liggen binnen `err` mm? Dichtstbijzijnde eerst.
   function near(x, y, err) {
@@ -53,10 +53,10 @@
   }
 
   // ---------- kleuren ----------
-  function classify(d, i) { // 1 rood, 2 groen, 0 overig
+  function classify(d, i, soft) { // 1 rood, 2 groen, 0 overig
     const r = d[i], g = d[i + 1], b = d[i + 2], mx = max(r, g, b), mn = min(r, g, b), c = mx - mn;
-    if (mx < 38 || c < .27 * mx) return 0;
-    if (mx === r) { const h = (g - b) / c; return c > .42 * mx && h < .36 && h > -.45 ? 1 : 0; }
+    if (mx < 38 || c < (soft ? .2 : .27) * mx || soft && c < 30) return 0; // soft: na witbalans zijn kleuren fletser en krijgt zwart een zweem
+    if (mx === r) { const h = (g - b) / c; return c > (soft ? .27 : .42) * mx && h < .36 && h > -.45 ? 1 : 0; }
     if (mx === g) return (b - r) / c > -.35 ? 2 : 0;
     return (r - g) / c < -.62 ? 2 : 0; // blauwig groen
   }
@@ -136,7 +136,15 @@
     for (let a = 0; a < 360; a += 30) { P.push([...pol(3.8, a), ...pol(10.5, a), 1, 0], [...pol(12.5, a), ...pol(19, a), 1, 2]); }
     return P;
   })();
-  function sampler(img) {
+  // Witbalans: lampen en camera's kleuren het beeld soms zo groen of geel dat rood en groen niet meer te scheiden zijn.
+  // Zet per kleur het donkerste en lichtste deel van het beeld gelijk. Geeft [verschuiving, versterking] per kleur.
+  function balance(img, box = { x: 0, y: 0, w: img.width, h: img.height }) {
+    const { data: d, width: w } = img, st = max(1, floor(sqrt(box.w * box.h / 40000)));
+    return [0, 1, 2].map(c => { const H = new Uint32Array(256); let t = 0; for (let y = box.y; y < box.y + box.h; y += st) for (let x = box.x; x < box.x + box.w; x += st) { H[d[(y * w + x) * 4 + c]]++; t++; } const q = f => { let a = 0, v = 0; while (v < 255 && (a += H[v]) < t * f) v++; return v; }; const lo = q(.05), hi = q(.9); return [lo, min(6, 200 / max(12, hi - lo))]; });
+  }
+  const balanced = (img, wb) => { const o = new Uint8ClampedArray(img.data); for (let i = 0; i < o.length; i += 4) for (let c = 0; c < 3; c++) o[i + c] = (o[i + c] - wb[c][0]) * wb[c][1] + 10; return { data: o, width: img.width, height: img.height }; };
+  function sampler(img, wb) {
+    if (wb) { const S = sampler(img); return (x, y, o) => { if (!S(x, y, o)) return false; for (let c = 0; c < 3; c++) o[c] = max(0, min(255, (o[c] - wb[c][0]) * wb[c][1] + 10)); return true; }; }
     const { data: d, width: w, height: h } = img;
     return (x, y, o) => { x -= .5; y -= .5; const X = floor(x), Y = floor(y); if (X < 0 || Y < 0 || X >= w - 1 || Y >= h - 1) return false; const fx = x - X, fy = y - Y, i = (Y * w + X) * 4, j = i + w * 4; for (let c = 0; c < 3; c++) o[c] = (d[i + c] * (1 - fx) + d[i + 4 + c] * fx) * (1 - fy) + (d[j + c] * (1 - fx) + d[j + 4 + c] * fx) * fy; return true; };
   }
@@ -169,9 +177,18 @@
   }
 
   function calibrate(full) {
-    const { img, k } = shrink(full, 480), { data: d, width: w, height: h } = img;
+    const { img, k } = shrink(full, 480); let best = search(img), wb = null;
+    if (!best || best.q < .7) { const g = balance(img), b = search(balanced(img, g), true); if (b && b.q > (best ? best.q : 0) + .05) { best = b; wb = g; } }
+    if (!best) return null;
+    let H = mul([k, 0, 0, 0, k, 0, 0, 0, 1], best.H);
+    H = upright(H); if (wb) wb = balance(full, bbox(H, full.width, full.height, 150)); // nu alleen op het bord zelf
+    const r = refine(sampler(full, wb), H, max(1, k), .12);
+    return r.q > .3 ? { H: r.H, q: r.q, wb } : null;
+  }
+  function search(img, soft) {
+    const { data: d, width: w, height: h } = img;
     const red = new Uint8Array(w * h), grn = new Uint8Array(w * h);
-    for (let i = 0; i < w * h; i++) { const c = classify(d, i * 4); if (c === 1) red[i] = 1; else if (c === 2) grn[i] = 1; }
+    for (let i = 0; i < w * h; i++) { const c = classify(d, i * 4, soft); if (c === 1) red[i] = 1; else if (c === 2) grn[i] = 1; }
     let best = null;
     for (const rad of [4, 8, 14]) {
       const rd = dilate(red, w, h, rad), gd = dilate(grn, w, h, rad), both = new Uint8Array(w * h);
@@ -205,11 +222,7 @@
       }
       if (best && best.q > .7) break;
     }
-    if (!best) return null;
-    let H = mul([k, 0, 0, 0, k, 0, 0, 0, 1], best.H);
-    H = upright(H);
-    const r = refine(sampler(full), H, max(1, k), .12);
-    return r.q > .3 ? { H: r.H, q: r.q } : null;
+    return best;
   }
   const rotate = (H, n) => { const t = n * 18 * PI / 180, c = cos(t), s = sin(t); return mul(H, [c, s, 0, -s, c, 0, 0, 0, 1]); };
   function upright(H) { // van de tien mogelijke draaiingen: 20 het dichtst bij recht omhoog
@@ -236,34 +249,63 @@
   }
 
   // Verschilbeeld binnen een kader, met correctie voor veranderde belichting en schaduw
+  // Een bord trilt en verdraait een haar als er een pijl in slaat of uit getrokken wordt. Zoek de verschuiving (hele pixels) waarbij het oude beeld het best past.
+  function shiftOf(A, B, box, R) {
+    const w = A.width, h = A.height, P = [], g = (I, x, y) => { const i = (y * w + x) * 4; return I.data[i] + I.data[i + 1] + I.data[i + 2]; };
+    for (let y = max(box.y, R + 1); y < min(box.y + box.h, h - R - 1); y += 5) for (let x = max(box.x, R + 1); x < min(box.x + box.w, w - R - 1); x += 5) if (abs(g(A, x + 1, y) - g(A, x - 1, y)) + abs(g(A, x, y + 1) - g(A, x, y - 1)) > 90) P.push([x, y, g(B, x, y)]);
+    if (P.length < 80) return [0, 0];
+    const cost = (dx, dy) => { let c = 0; for (const [x, y, b] of P) c += min(120, abs(g(A, x - dx, y - dy) - b)); return c / P.length; }, c0 = cost(0, 0); let best = [c0, 0, 0];
+    for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) { const c = cost(dx, dy); if (c < best[0]) best = [c, dx, dy]; }
+    return best[0] < c0 * .85 ? [best[1], best[2]] : [0, 0];
+  }
+  // Per kleur de laagste en hoogste waarde in de 3x3 rond elke pixel van het (verschoven) oude beeld
+  function range(A, box, sx, sy, t) {
+    const w = A.width, h = A.height, bw = box.w, bh = box.h, d = A.data;
+    if (!t) { const o = new Uint8Array(bw * bh * 3); for (let y = 0, j = 0; y < bh; y++) { const Y = max(0, min(h - 1, y + box.y - sy)) * w; for (let x = 0; x < bw; x++) { const i = (Y + max(0, min(w - 1, x + box.x - sx))) * 4; o[j++] = d[i]; o[j++] = d[i + 1]; o[j++] = d[i + 2]; } } return [o, o]; }
+    const lo = new Uint8Array(bw * bh * 3), hi = new Uint8Array(bw * bh * 3), l2 = new Uint8Array(lo.length), h2 = new Uint8Array(lo.length);
+    for (let y = 0; y < bh; y++) { const Y = max(0, min(h - 1, y + box.y - sy)) * w; for (let x = 0; x < bw; x++) { const X = x + box.x - sx, a = (Y + max(0, min(w - 1, X - t))) * 4, b = (Y + max(0, min(w - 1, X))) * 4, e = (Y + max(0, min(w - 1, X + t))) * 4, j = (y * bw + x) * 3; for (let c = 0; c < 3; c++) { const p = d[a + c], q = d[b + c], r = d[e + c]; lo[j + c] = p < q ? (p < r ? p : r) : q < r ? q : r; hi[j + c] = p > q ? (p > r ? p : r) : q > r ? q : r; } } }
+    const n = bw * 3; for (let y = 0; y < bh; y++) { const u = max(0, y - t) * n, v = min(bh - 1, y + t) * n, m = y * n; for (let x = 0; x < n; x++) { let p = lo[u + x], q = lo[m + x], r = lo[v + x]; l2[m + x] = p < q ? (p < r ? p : r) : q < r ? q : r; p = hi[u + x]; q = hi[m + x]; r = hi[v + x]; h2[m + x] = p > q ? (p > r ? p : r) : q > r ? q : r; } }
+    return [l2, h2];
+  }
   function diffMap(A, B, box) {
     const w = A.width, g = [1, 1, 1], ra = [[], [], []];
     for (let y = box.y; y < box.y + box.h; y += 7) for (let x = box.x; x < box.x + box.w; x += 7) { const i = (y * w + x) * 4; for (let c = 0; c < 3; c++) if (A.data[i + c] > 25 && A.data[i + c] < 240) ra[c].push(B.data[i + c] / A.data[i + c]); }
     for (let c = 0; c < 3; c++) if (ra[c].length > 30) { ra[c].sort((p, q) => p - q); g[c] = ra[c][ra[c].length >> 1]; }
-    const D = new Uint8Array(box.w * box.h), W = new Uint8Array(box.w * box.h), hist = new Uint32Array(256);
+    const D = new Uint8Array(box.w * box.h), W = new Uint8Array(box.w * box.h), hist = new Uint32Array(256), shift = OPT.reg ? shiftOf(A, B, box, OPT.reg) : [0, 0], n = box.w * box.h;
+    // Trilde het bord een halve pixel, dan lichten alle draden en randen op. Vergelijk dan met de omgeving van elke pixel; dat kost wat scherpte bij de punt, dus alleen als het nodig is.
+    const run = (t, D, W) => { const [L, U] = range(A, box, ...shift, t); hist.fill(0);
     for (let y = 0; y < box.h; y++) for (let x = 0; x < box.w; x++) {
-      const i = ((y + box.y) * w + x + box.x) * 4; let m = 0, dark = 0; const q = [0, 0, 0];
-      for (let c = 0; c < 3; c++) { const a = A.data[i + c] * g[c], b = B.data[i + c]; m = max(m, abs(a - b)); q[c] = (b + 12) / (a + 12); if (b < a) dark++; }
+      const i = ((y + box.y) * w + x + box.x) * 4; let m = 0, dark = 0, lo = 9, hi = 0;
+      for (let c = 0, j = (y * box.w + x) * 3; c < 3; c++, j++) { const b = B.data[i + c], l = L[j] * g[c], u = U[j] * g[c], a = b < l ? l : b > u ? u : b, e = a > b ? a - b : b - a, q = (b + 12) / (a + 12); if (e > m) m = e; if (b < a) dark++; if (q < lo) lo = q; if (q > hi) hi = q; }
       W[y * box.w + x] = min(255, m); // zonder schaduwfilter, voor donkere pijlen op zwarte vakken
-      if (dark === 3) { const lo = min(...q), hi = max(...q); if (lo > OPT.lo && hi - lo < OPT.sp) m *= OPT.sh; } // egaal donkerder = schaduw
+      if (dark === 3 && lo > OPT.lo && hi - lo < OPT.sp) m *= OPT.sh; // egaal donkerder = schaduw
       m = min(255, m) | 0; D[y * box.w + x] = m; hist[m]++;
+    } let acc = 0, med = 0; while (acc < n / 2) acc += hist[med++]; return med; };
+    let noise = run(0, D, W);
+    const T0 = max(26, noise * 4 + 14); let veel = 0; if (OPT.tol) for (let i = 0; i < n; i++) if (D[i] > T0) veel++;
+    if (veel > OPT.rest * n) {
+      const D2 = new Uint8Array(n), W2 = new Uint8Array(n), n2 = run(OPT.tol, D2, W2), T = T0, cw = ceil(box.w / 12), ch = ceil(box.h / 12), cell = new Uint16Array(cw * ch); let los = 0;
+      for (let i = 0; i < n; i++) if (D2[i] > T) cell[floor(floor(i / box.w) / 12) * cw + floor(i % box.w / 12)]++;
+      const vol = new Uint8Array(cw * ch); cell.forEach((v, i) => { if (v > 5) vol[i] = 1; }); const near = dilate(vol, cw, ch, 2);
+      for (let i = 0; i < n; i++) if (D[i] > T && !near[floor(floor(i / box.w) / 12) * cw + floor(i % box.w / 12)]) los++; // verschil dat nergens bij een echt veranderd stuk hoort
+      if (los > OPT.rest * n) return { D: D2, W: W2, noise: n2, shift, los: los / n };
+      return { D, W, noise, shift, los: los / n };
     }
-    let acc = 0, med = 0; while (acc < box.w * box.h / 2) acc += hist[med++];
-    return { D, W, noise: med };
+    return { D, W, noise, shift, los: 0 };
   }
 
   /* Zoek nieuwe pijlen tussen twee stilstaande beelden.
      Geeft { changed (deel van het bord dat veranderde), darts: [{x,y,px,py,n,m,s,conf,alts}] } */
   function detect(A, B, cal, maxDarts = 1) {
     const { H } = cal, w = A.width, h = A.height, P = cal.pose || (cal.pose = pose(H, w, h)), Hi = cal.Hi || (cal.Hi = inv(H));
-    const box = bbox(H, w, h, 290), { D, W, noise } = diffMap(A, B, box), bw = box.w, bh = box.h;
+    const box = bbox(H, w, h, 290), { D, W, noise, shift, los } = diffMap(A, B, box), bw = box.w, bh = box.h;
     const mm = hypot(...[0, 1].map(i => ap(H, 20, 0)[i] - ap(H, -20, 0)[i])) / 40, mmv = hypot(...[0, 1].map(i => ap(H, 0, 20)[i] - ap(H, 0, -20)[i])) / 40, ppm = max(mm, mmv);
     const T = max(26, noise * 4 + 14), M = new Uint8Array(bw * bh); let cnt = 0;
     for (let i = 0; i < M.length; i++) if (D[i] > T) M[i] = 1;
     // losse ruis weg: minstens 3 buren
     const N = new Uint8Array(bw * bh);
     for (let y = 1; y < bh - 1; y++) for (let x = 1; x < bw - 1; x++) { const i = y * bw + x; if (M[i] && M[i - 1] + M[i + 1] + M[i - bw] + M[i + bw] + M[i - bw - 1] + M[i - bw + 1] + M[i + bw - 1] + M[i + bw + 1] >= 3) { N[i] = 1; cnt++; } }
-    const area = PI * 170 * 170 * mm * mmv, changed = cnt / area, res = { changed, darts: [], box, noise };
+    const area = PI * 170 * 170 * mm * mmv, changed = cnt / area, res = { changed, darts: [], box, noise, shift, los };
     if (changed > .45) return res;
     const gap = max(2, round(ppm * 3.2)), groups = components(dilate(N, bw, bh, gap), bw, bh).slice(0, 8);
     const cand = [];
@@ -333,6 +375,8 @@
     let bi = 0; runs.forEach((r, i) => { if (r[1] - r[0] > runs[bi][1] - runs[bi][0]) bi = i; });
     const run = [...runs[bi]], end = runs[runs.length - 1][1];
     for (let i = bi - 1; i >= 0; i--) { const L = end - run[0], g = run[0] - runs[i][1]; if (g < OPT.gap * ppm && L < OPT.lmin * nl && end - runs[i][0] < OPT.lmax * nl + 25 * ppm) run[0] = runs[i][0]; else break; }
+    let ruis = 0; // losse ruisvlekjes voor de punt horen er niet bij: het begin moet over 5 mm vrijwel aaneengesloten zijn
+    for (let i = prof.findIndex(p => p[0] >= run[0]), n = ceil(10 * ppm); i + n < prof.length && prof[i][0] < run[1]; i++) { let k = 0; for (let j = 0; j < n; j++) if (prof[i + j][1] > low) k++; if (prof[i][1] > low && k >= OPT.dicht * n) { ruis = (prof[i][0] - run[0]) / ppm; run[0] = prof[i][0]; break; } }
     run[1] = max(run[1], min(end, run[0] + 1.7 * nl));
     let cut = 0; if (run[1] - run[0] > OPT.lmax * nl + 25 * ppm) { cut = 1; }
     // zwakke voortzetting: een donkere barrel of punt verschilt weinig van het vak, maar vormt wel een smalle streep
@@ -349,7 +393,7 @@
     const width = pts.length / max(1, len), expect = max(nl * 1.0, 25 * ppm);
     if (len < 12 * ppm || hypot(x, y) > 285) return null;
     // onzekerheid in mm op het bord, groter naarmate het bord schuiner staat
-    const e1 = ap(Hi, tx + ux * 1.6, ty + uy * 1.6), err = 1.6 + hypot(e1[0] - x, e1[1] - y) * 1.2 + (len < expect * OPT.kort ? 6 : 0) + (width > 28 * ppm ? 6 : 0) + (cut ? 5 : 0);
+    const e1 = ap(Hi, tx + ux * 1.6, ty + uy * 1.6), err = 1.6 + hypot(e1[0] - x, e1[1] - y) * 1.2 + (len < expect * OPT.kort ? 6 : 0) + (width > 28 * ppm ? 6 : 0) + (cut ? 5 : 0) + (free ? OPT.recht : 0) + min(6, ruis * OPT.ruis); // recht van voren is de punt vaak niet te zien: dan liever vragen
     const alts = near(x, y, err), conf = alts.length ? max(.05, min(.95, alts[0].d / err)) : 1;
     return { x, y, px: tx, py: ty, qx: ox + ux * run[1], qy: oy + uy * run[1], ...sc, conf, err, alts: alts.slice(0, 3), weight: pts.length, len: len / ppm };
   }
@@ -357,5 +401,5 @@
   // Snelle maat voor beweging: deel van het bordkader dat verschilt tussen twee kleine grijsbeelden
   function motion(a, b, thr = 16) { let n = 0; for (let i = 0; i < a.length; i++) if (abs(a[i] - b[i]) > thr) n++; return n / a.length; }
 
-  G.Vision = { OPT, NUM, R, CTRL, score, same, near, calibrate, detect, diffMap, pose, homography, inv, mul, ap, rotate, upright, bbox, motion, refine, sampler, fitQuality, components, dilate, shrink };
+  G.Vision = { OPT, NUM, R, CTRL, score, same, near, calibrate, balance, balanced, classify, detect, diffMap, pose, homography, inv, mul, ap, rotate, upright, bbox, motion, refine, sampler, fitQuality, components, dilate, shrink };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

@@ -56,11 +56,13 @@
       const t = this.turns[this.turns.length - 1]; t.done = true; this.replay(); return t;
     }
     setTurn(p) { if (this.winner != null) return null; this.save(); if (this.open && !this.open.darts.length) this.open.p = p; else { if (this.open) this.open.done = true; this.turns.push({ p, darts: [], done: false }); } this.replay(); return this.open; }
-    move(p) { const t = this.target(null); if (!t) return null; this.save(); t.p = p; const n = this.turns[this.turns.length - 1]; if (n !== t && !n.darts.length) this.turns.pop(); this.replay(); return { turn: t }; } // beurt stond bij de verkeerde speler
+    move(p) { const t = this.target(null); if (!t) return null; this.save(); t.p = p; const n = this.turns[this.turns.length - 1]; if (n !== t && !n.darts.length) this.turns.pop(); this.replay(); this.heal(); return { turn: t }; } // beurt stond bij de verkeerde speler
     drop() { const t = this.open; if (!t || !t.darts.length) return null; this.save(); delete t.sluit; delete t.extra; const d = t.darts.pop(); this.replay(); return d; } // pijl overgooien
     /* Wat moet de speler nog zeggen voordat deze beurt klaar mag zijn? null = alles is bekend.
        vierde: vier pijlen gezien; twijfel: pijl i is onzeker (d.soort: onbekend of uit); mist: pijlen eruit, maar er zijn er nog n niet bekend */
     question() {
+      // een verbetering kan een oude beurt openbreken (toch geen bust): die pijlen moeten ook bekend zijn
+      for (const t of this.turns) if (t.done && t.total == null && !t.win && !t.bust) { const i = t.darts.findIndex(d => d.vraag); if (i >= 0) return { k: 'twijfel', i, d: t.darts[i], t }; }
       const t = this.open; if (!t || t.total != null) return null;
       if (t.extra) return { k: 'vierde', t };
       const i = t.darts.findIndex(d => d.vraag); if (i >= 0) return { k: 'twijfel', i, d: t.darts[i], t };
@@ -68,7 +70,14 @@
     }
     close(why, to) { if (this.winner != null && !this.question()) return; this.save(); if (!this.open) this.turns.push({ p: this.turnOf, darts: [], done: false }); const t = this.turns[this.turns.length - 1]; t.sluit = why; if (to != null) t.naar = to; this.replay(); }
     reopen() { const t = this.open; if (t) { delete t.sluit; delete t.naar; } }
-    confirm(i) { const d = this.open?.darts[i]; if (!d) return; this.save(); delete d.vraag; delete d.soort; d.conf = 1; this.replay(); }
+    // Na een verbetering kan een beurt die al klaar was (bust, uit) toch doorlopen. Wat er daarna nog gegooid is telt dan mee, en wat we niet weten vragen we.
+    heal() {
+      for (const t of this.turns) {
+        while (t.over?.length && !this.full(t)) { t.darts.push(t.over.shift()); this.replay(); }
+        if (t.done && t.sluit && !this.full(t)) { while (t.darts.length < 3) t.darts.push({ n: 0, m: 0, src: 'leeg', soort: 'onbekend', vraag: [] }); this.replay(); }
+      }
+    }
+    confirm(i, t = this.open) { const d = t?.darts[i]; if (!d) return; this.save(); delete d.vraag; delete d.soort; d.conf = 1; this.replay(); }
     doubt(i, soort, vraag) { Object.assign(this.open.darts[i], { soort, vraag }); }
     extra(d) { this.save(); this.open.extra = d; this.replay(); }
     remove(i) { const t = this.open; this.save(); const l = t.extra ? [...t.darts, t.extra] : t.darts; delete t.extra; t.darts = l.filter((_, k) => k !== i); this.replay(); } // was geen pijl
@@ -80,17 +89,20 @@
       const t = this.turns[this.turns.length - 1]; if (!t) return null;
       return t.darts.length || t.total != null ? t : this.turns[this.turns.length - 2] || t;
     }
-    fix({ p = null, i = 'last', d, total, list }) {
-      const t = this.target(p); if (!t) return null; this.save(); const old = t.score;
-      if (list || total != null) delete t.extra;
+    fix({ p = null, i = 'last', d, total, list, turn, more = [] }) {
+      const t = turn || this.target(p); if (!t) return null; this.save(); const old = t.score;
+      if (list || total != null) { delete t.extra; delete t.over; }
       if (list) { t.darts = list.map(x => ({ ...x, src: 'stem' })); delete t.total; }
       else if (total != null) t.total = total;
       else {
-        delete t.total; let k = i === 'last' ? Math.max(0, t.darts.length - 1) : i;
-        while (t.darts.length < k) t.darts.push({ n: 0, m: 0, src: 'leeg', soort: 'onbekend', vraag: [] });
-        t.darts[k] = { ...(t.darts[k] || {}), n: d.n, m: d.m, src: 'stem', conf: 1, alts: [] }; delete t.darts[k].vraag; delete t.darts[k].soort;
+        delete t.total; for (const x of [{ i, d }, ...more]) this.zet(t, x.i, x.d);
       }
-      this.replay(); return { turn: t, old };
+      this.replay(); this.heal(); return { turn: t, old };
+    }
+    zet(t, i, d) {
+        const k = i === 'last' ? Math.max(0, t.darts.length - 1) : i;
+        while (t.darts.length <= k && t.over?.length) t.darts.push(t.over.shift()); while (t.darts.length < k) t.darts.push({ n: 0, m: 0, src: 'leeg', soort: 'onbekend', vraag: [] });
+        t.darts[k] = { ...(t.darts[k] || {}), n: d.n, m: d.m, src: 'stem', conf: 1, alts: [] }; delete t.darts[k].vraag; delete t.darts[k].soort;
     }
   }
 

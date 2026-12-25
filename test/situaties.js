@@ -1,11 +1,11 @@
 // Speelt uitzonderingen na in een echte browser met het proefbord. Start eerst: python3 -m http.server 8123 (in de map dart-app)
-const { chromium } = require(process.env.PW || 'playwright-core');
+const { chromium } = require(process.env.PW || 'playwright');
 (async () => {
   const b = await chromium.launch({ executablePath: process.env.CHROME }); let goed = 0, fout = 0;
   const run = async (naam, fn) => {
     const c = await b.newContext({ viewport: { width: 390, height: 844 } }); await c.route(/googleapis|gstatic/, r => r.abort()); const p = await c.newPage(); p.on('pageerror', e => { console.log('FOUT', naam, e.message); fout++; });
     await p.addInitScript(() => { window.SpeechRecognition = window.webkitSpeechRecognition = undefined; }); await p.goto('http://localhost:8123/index.html'); await p.click('#goDemo'); await p.click('#hX'); await p.waitForFunction(() => __app.cal, null, { timeout: 15000 }); await p.waitForTimeout(500);
-    const s = { p, wait: ms => p.waitForTimeout(ms), gooi: async (x, y) => { await p.evaluate(q => __app.demo.throwAt(...q), [x, y]); await p.waitForTimeout(1000); }, doe: (f) => p.evaluate(f), zeg: t => p.evaluate(t => __app.hear(t), t), st: () => p.evaluate(() => ({ left: __app.game.left, p: __app.game.turnOf, d: (__app.game.open?.darts || []).map(Darts.short).join(' '), msg: document.getElementById('msg').textContent, btn: [...document.querySelectorAll('#alts button')].map(x => x.textContent) })) };
+    const s = { p, wait: ms => p.waitForTimeout(ms), gooi: async (x, y) => { await p.evaluate(q => __app.demo.throwAt(...q), [x, y]); await p.waitForTimeout(1500); }, doe: (f) => p.evaluate(f), zeg: t => p.evaluate(t => __app.hear(t), t), st: () => p.evaluate(() => ({ left: __app.game.left, p: __app.game.turnOf, d: (__app.game.open?.darts || []).map(Darts.short).join(' '), msg: document.getElementById('msg').textContent, btn: [...document.querySelectorAll('#alts button')].map(x => x.textContent) })) };
     const is = (a, w, wat) => { const ok = JSON.stringify(a) === JSON.stringify(w); ok ? goed++ : fout++; if (!ok) console.log('MIS', naam, '-', wat, 'kreeg', JSON.stringify(a), 'verwacht', JSON.stringify(w)); };
     try { await fn(s, is); } catch (e) { fout++; console.log('FOUT', naam, e.message.split('\n')[0]); } if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT + naam.replace(/\W+/g, '_') + '.png' }); await c.close();
   };

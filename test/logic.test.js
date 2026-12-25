@@ -53,4 +53,13 @@ eq(Voice.parse('wat moet ik gooien', P), { type: 'finish', p: null });
 // Elke voorbeeldzin uit de uitleg moet echt werken
 for (const [t, k, i, d] of [['Nee, de laatste pijl was dubbel 16', 'fix', 'last', [16, 2]], ['De eerste was triple 19', 'fix', 0, [19, 3]], [P[0] + ' gooide 60', 'total'], [P[0] + ' is aan de beurt', 'who'], ['Herstel', 'undo'], ['Ik gooi nog', 'reopen'], ['Bouncer', 'add']]) { const c = Voice.parse(t, P); eq(c?.type, k, t); if (d) eq([c.i, c.d.n, c.d.m], [i, ...d], t); }
 eq(Voice.parse('triple 20', P, true).d, { n: 20, m: 3 }); eq(Voice.parse('mis', P, true)?.d, { n: 0, m: 0 });
+// Uit de huftertest: spelers met hetzelfde voorvoegsel, accenten, verhaspelde woorden, meer pijlen in een zin, geklets
+{ const S = ['Speler 1', 'Speler 2', 'Speler 3']; eq(Voice.parse('Speler 2 is aan de beurt', S), { type: 'who', p: 1 }); eq(Voice.parse('speler twee gooide 60', S), { type: 'total', p: 1, total: 60 }); eq(Voice.parse('nee, speler 2 gooide dubbel 16', S), fix(16, 2, 'last', 1)); eq(Voice.parse('nee dat was van speler 3', S), { type: 'move', p: 2 }); }
+eq(Voice.parse('zoe gooide 60', ['José', 'Zoë']), { type: 'total', p: 1, total: 60 }); eq(Voice.parse('Jan de Vries is aan de beurt', ['Jan Smit', 'Jan de Vries']), { type: 'who', p: 1 });
+eq(Voice.parse('nee tribbel 20', P), fix(20, 3)); eq(Voice.parse('een', P, true), fix(1, 1)); eq(Voice.parse('triple', P, true), { type: 'mult', m: 3 }); eq(Voice.parse('anders', P, true), { type: 'other' });
+eq(Voice.parse('de eerste en tweede waren triple 20', P), { ...fix(20, 3, 0), more: [{ i: 1, d: { n: 20, m: 3 } }] }); eq(Voice.parse('drie keer triple 20', P).list.length, 3); eq(Voice.parse('Gijs gooide honderd tachtig', P).total, 180); eq(Voice.parse('Gijs gooide 179', P), { type: 'kanniet', total: 179 });
+eq(Voice.parse('net mis joh', P), null, 'geklets mag een pijl niet op nul zetten');
+// Onterechte bust: wat er daarna gegooid is telt alsnog, en wat we niet weten wordt gevraagd
+g = new Game({ players: P, start: 40 }); g.add(dart(20, 3)); eq(g.open.bust, true); g.open.over = [dart(5, 1), dart(1, 1)]; g.fix({ d: dart(20, 1) }); eq(g.open.darts.map(short), ['20', '5', '1']); eq(g.left[0], 14);
+g = new Game({ players: P, start: 40 }); g.add(dart(20, 3)); g.close('takeout'); g.next(); eq(g.turnOf, 1); g.fix({ p: 0, d: dart(20, 1) }); eq([g.question().k, g.question().i, g.question().t.p], ['twijfel', 1, 0], 'oude beurt weer open: vraag wat de rest was'); g.fix({ turn: g.question().t, i: 1, d: dart(1, 1) }); g.fix({ turn: g.question().t, i: 2, d: dart(3, 1) }); eq(g.question(), null); eq(g.left, [16, 40]);
 console.log(n + ' controles geslaagd', [170, 121, 100, 81, 61, 40].map(r => r + ': ' + checkout(r).map(Darts.short).join(' ')).join(' | '));
